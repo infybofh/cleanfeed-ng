@@ -1752,9 +1752,7 @@ sub filter_art {
                     my $binary_rule = binary_rule_for_type($binary_type);
                     my $binary_bypassed = 0;
                     # Is the binary an image?
-                    if ($config{image_extensions}
-                    and defined $state{file_extension}
-                    and $state{file_extension} =~ /\A(?:$config{image_extensions})\z/i) {
+                    if (is_image_extension($state{file_extension})) {
                         if (not $gr{image}) {
                             my $rej = reject("Binary Image: misplaced $state{file_extension}",
                                 undef, 'binary.image');
@@ -1789,8 +1787,10 @@ sub filter_art {
                 # The atomic group fixes the first "filename"/"file:" on a
                 # line, so a long line cannot backtrack quadratically; a
                 # ".htm" after any later one also follows the first one.
-                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?filename)[^\n]*\.html?/im
-                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?file:)[^\n]*\.html?/im);
+                # The ".htm" must end the name (index.html.patch is no HTML);
+                # a trailing space or dot is dropped when the file is saved.
+                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?filename)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
+                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?file:)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im);
 
             # Only one of the following two subsections can be applied,
             # depending on the state of config{block_html_multipart}.  If it's
@@ -1798,19 +1798,20 @@ sub filter_art {
             # rejected.  If it's false, only multipart *without* text/plain
             # elements will be rejected.
 
-            # MIME text/html without text/plain
+            # MIME text/html without text/plain.  The media type may follow
+            # on a folded line ("Content-Type:" LF TAB "text/html").
             return reject('HTML Multipart without Text/Plain.', 'HTML',
                 'html.multipart_plain_missing')
                 if not $config{block_html_multipart}
                 and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:[\t ]+text/html#imo
-                and not $hdr{__BODY__} =~ m#^Content-Type:[\t ]+text/plain#imo;
+                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/html#imo
+                and not $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/plain#imo;
 
             # MIME HTML regardless of text/plain element
             return reject('HTML Multipart', 'HTML', 'html.multipart')
                 if $config{block_html_multipart}
                 and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:[\t ]+text/html#imo;
+                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/html#imo;
         };
 
         # HTML Inline
@@ -2501,6 +2502,14 @@ sub set_binary_extension {
     }
 }
 
+# True when the extension is one of the configured image_extensions.
+sub is_image_extension {
+    my ($ext) = @_;
+    return $config{image_extensions}
+        && defined $ext
+        && $ext =~ /\A(?:$config{image_extensions})\z/i;
+}
+
 # RFC 1847 multipart/signed has exactly two body parts: the signed content
 # and, second, a detached signature whose Content-Type equals the "protocol"
 # parameter (RFC 3156 PGP/MIME, RFC 8551 S/MIME).  That signature is
@@ -2621,20 +2630,30 @@ sub mime_binary_type {
         return 'MIME attachment';
     }
 
+    # Part headers exist only inside a multipart or message entity; in any
+    # other article such lines are quoted text (a pasted HTTP response).
+    return 0 unless $top_ct =~ m{^\s*(?:multipart|message)/}i;
+
     # Multipart bodies carry their own MIME headers.  Only classify a part as
     # binary when its declared media type is non-text, or it is explicitly an
-    # attachment with a filename and a binary transfer encoding.
+    # attachment with a filename and a binary transfer encoding.  The image
+    # exception needs every binary part to be an image: the first part
+    # without an image extension ends the scan and its extension is kept.
+    my $part_type;
     while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:(?:Content-(?:Transfer-Encoding|Disposition):[^\r\n]*(?:\r?\n[ \t]+[^\r\n]+)*\r?\n){0,3})/ig) {
         my $block = $&;
         my $ct = $1;
         next if $ct =~ m{^\s*(?:text|message)/}i;
         next unless $ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i;
+        $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
+            unless defined $part_type;
+        delete $state{file_extension};
         if ($block =~ /\b(?:name|filename)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i) {
             set_binary_extension(defined $1 ? $1 : $2);
         }
-        return "MIME binary part ($1)" if $ct =~ m{^\s*([^;\s]+)};
-        return 'MIME binary part';
+        last unless is_image_extension($state{file_extension});
     }
+    return $part_type if defined $part_type;
 
     # Some broken posters omit Content-Type on an attachment part.
     if ($scan =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b/i) {

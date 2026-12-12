@@ -80,6 +80,15 @@ my $elapsed = Time::HiRes::time() - $t0;
 unlike($res, qr/HTML file attachment/, '.htm on a later line is not an HTML attachment');
 ok($elapsed < 2, sprintf('non-matching long line is checked in under 2 seconds (%.2fs)', $elapsed));
 
+# A long run of blanks after ".html" that does not end the name.
+%hdr = mime_article('<mh-blanks@example.invalid>',
+    "--b\nContent-Disposition: attachment; filename=x.html" . (' ' x 60000) . "x\n\n--b--\n");
+$t0 = Time::HiRes::time();
+$res = filter_art();
+$elapsed = Time::HiRes::time() - $t0;
+unlike($res, qr/HTML file attachment/, '.html followed by blanks and more text is not an HTML attachment');
+ok($elapsed < 2, sprintf('blanks after .html are checked in under 2 seconds (%.2fs)', $elapsed));
+
 %hdr = mime_article('<mh-hit@example.invalid>',
     "--b\nContent-Type: text/plain\n\nhi\n--b\nContent-Type: text/html\n"
     . "Content-Disposition: attachment; filename=\"page.html\"\n\n<p>hi</p>\n--b--\n");
@@ -115,5 +124,51 @@ like(filter_art(), qr/^\[CF-HTML-IMAGE\] HTML Image Tags/,
     'Content-Type' => 'text/html; charset=UTF-8');
 like(filter_art(), qr/^\[CF-HTML-ARTICLE\] HTML post/,
     'text/html article is still CF-HTML-ARTICLE');
+
+# Only a filename or file reference that ends in .htm or .html is an HTML
+# attachment.
+my $n = 0;
+sub attachment_verdict {
+    my ($headers) = @_;
+    $n++;
+    %hdr = mime_article("<mh-name-$n\@example.invalid>",
+        "--b\nContent-Type: text/plain\n\nsee the patch\n"
+        . "--b\nContent-Type: text/x-patch\n$headers\n\n--- a/x\n+++ b/x\n--b--\n");
+    return filter_art();
+}
+is(attachment_verdict('Content-Disposition: attachment; filename="index.html.patch"'), '',
+    'a filename with .html before its last suffix is not an HTML attachment');
+is(attachment_verdict('Content-Base: "file:///home/u/index.html.patch"'), '',
+    'a Content-Base file reference with .html before its last suffix is not an HTML attachment');
+for my $h ('Content-Disposition: attachment; filename="x.html"',
+           'Content-Disposition: attachment; filename=x.htm',
+           "Content-Disposition: attachment; filename='x.HTM'; size=10",
+           "Content-Disposition: attachment; filename=\"x.html\"\r",
+           'Content-Disposition: attachment; filename="x.html "',
+           'Content-Disposition: attachment; filename="x.html."',
+           'Content-Base: "file:///home/u/x.html"') {
+    like(attachment_verdict($h), qr/^\[CF-HTML-ATTACHMENT\]/, "HTML attachment is rejected: $h");
+}
+
+# A folded part Content-Type is read like an unfolded one.
+my $plain = "--b\nContent-Type: text/plain\n\nhi\n";
+my $plain_folded = "--b\nContent-Type:\n\ttext/plain\n\nhi\n";
+my $html = "--b\nContent-Type: text/html\n\n<p>hi</p>\n";
+my $html_folded = "--b\nContent-Type:\n text/html; charset=UTF-8\n\n<p>hi</p>\n";
+my $html_folded_crlf = "--b\r\nContent-Type: \r\n\ttext/html\r\n\r\n<p>hi</p>\r\n";
+for my $case (
+    [ 1, "$plain$html_folded--b--\n", qr/^\[CF-HTML-MULTIPART\] HTML Multipart$/, 'folded text/html' ],
+    [ 1, "$plain$html_folded_crlf--b--\r\n", qr/^\[CF-HTML-MULTIPART\] HTML Multipart$/, 'folded text/html with CRLF' ],
+    [ 1, "$plain_folded$html--b--\n", qr/^\[CF-HTML-MULTIPART\] HTML Multipart$/, 'folded text/plain' ],
+    [ 0, "$html_folded--b--\n", qr/^\[CF-HTML-MULTIPART-NO-PLAIN\]/, 'folded text/html without text/plain' ],
+    [ 0, "$plain_folded$html--b--\n", qr/\A\z/, 'folded text/plain with text/html' ],
+    [ 0, "$plain$html_folded--b--\n", qr/\A\z/, 'text/plain with folded text/html' ],
+) {
+    my ($setting, $body, $want, $name) = @$case;
+    local $config{block_html_multipart} = $setting;
+    $n++;
+    %hdr = mime_article("<mh-fold-$n\@example.invalid>", $body);
+    like(filter_art(), $want, "block_html_multipart=$setting: $name");
+}
 
 done_testing();

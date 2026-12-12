@@ -74,6 +74,16 @@ All notable changes to cleanfeed-ng are documented here.
   `include_list` never matched in cleanfeed; the scheme and `www.` are now
   left out of the written rule.
 - The default `badurl.py` expression did not count https:// URLs.
+- Treat MIME part headers in the body only as parts of a multipart or
+  message article: a plain text post quoting `Content-Type:
+  application/json` (a pasted HTTP response) is no longer a binary.
+- Allow images in image groups only when every binary part is an image:
+  a photo followed by a zip or by a nameless attachment is now rejected
+  like the same parts in the other order.
+- Read a folded part `Content-Type` in the multipart HTML checks, so
+  folding no longer reverses the HTML decision.
+- Reject an HTML attachment only when the file name ends in `.htm` or
+  `.html`: `index.html.patch` is accepted.
 
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 

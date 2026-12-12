@@ -562,4 +562,69 @@ is(classify(content_type => 'text/plain', content_disposition => 'attachment; fi
             cte => 'base64', body => "aGVsbG8K\n"),
    0, 'top-level text attachment is not a binary');
 
+# MIME part headers count only inside a multipart/* or message/* article,
+# and the image exception needs every binary part to be an image.
+{
+    get_config();
+    $config{$_} = '' for qw(statfile html_statfile metrics_status_file
+                            metrics_csv_file debug_batch_directory);
+    $config{$_} = 0 for qw(policy_enabled malformed_encoding_check
+                           binary_byte_profile_enabled path_sanity_enabled
+                           anomaly_rate_enabled block_late_cancels
+                           block_all_binaries do_md5 do_phl do_phn do_phr
+                           do_fsl do_scoring_filter timer_info);
+    $config{long_line_mode} = 'off';
+    $config{block_binaries} = 1;
+    $Runtime_Banner_Logged = 1;
+    $Last_Trim = $Last_Stats = $Last_Bad_Mtime_Check = time;
+
+    my $n = 0;
+    my $filter = sub {
+        my ($groups, $ct, $art_body) = @_;
+        $n++;
+        %hdr = (
+            From => 'poster@example.invalid',
+            Subject => 'MIME part scope check',
+            Newsgroups => $groups,
+            'Message-ID' => "<mime-scope-$n\@example.invalid>",
+            Path => 'peer.example!not-for-mail',
+            (defined $ct ? ('MIME-Version' => '1.0', 'Content-Type' => $ct) : ()),
+            __BODY__ => $art_body,
+            __LINES__ => ($art_body =~ tr/\n//),
+        );
+        return filter_art();
+    };
+
+    my $http = "The server answered:\n\nHTTP/1.1 200 OK\nContent-Type: application/json\n"
+        . "Content-Length: 16\n\n{\"status\":\"ok\"}\n\nWhy does the client fail?\n";
+    is($filter->('comp.misc', 'text/plain; charset=UTF-8', $http), '',
+        'text/plain post with a pasted HTTP response is accepted');
+    is($filter->('comp.misc', undef, $http), '',
+        'post without Content-Type with a pasted HTTP response is accepted');
+    is($filter->('comp.misc', 'text/plain',
+            "Quoted part headers:\n\nContent-Disposition: attachment; filename=\"x.bin\"\n"
+            . "Content-Transfer-Encoding: base64\n\nQUJDRA==\n"), '',
+        'text/plain post with pasted attachment headers is accepted');
+    like($filter->('comp.misc', 'multipart/mixed; boundary="m"',
+            "--m\nContent-Type: text/plain\n\nsee attachment\n"
+            . "--m\nContent-Type: application/zip; name=\"x.zip\"\nContent-Transfer-Encoding: base64\n\nQUJDRA==\n--m--\n"),
+        qr/^\[CF-BINARY-MIME\]/, 'real multipart attachment is still rejected');
+
+    my $text = "--m\nContent-Type: text/plain\n\nholiday pictures\n";
+    my $jpg = "--m\nContent-Type: image/jpeg; name=\"a.jpg\"\nContent-Transfer-Encoding: base64\n\n/9j/4AAQ\n";
+    my $png = "--m\nContent-Type: image/png; name=\"b.png\"\nContent-Transfer-Encoding: base64\n\niVBORw0K\n";
+    my $zip = "--m\nContent-Type: application/zip; name=\"x.zip\"\nContent-Transfer-Encoding: base64\n\nUEsDBBQA\n";
+    my $noname = "--m\nContent-Type: application/octet-stream\nContent-Transfer-Encoding: base64\n\nUEsDBBQA\n";
+    my $mixed = 'multipart/mixed; boundary="m"';
+    is($filter->('rec.photo.pictures', $mixed, "$text$jpg$png--m--\n"), '',
+        'two photos are accepted in an image group');
+    like($filter->('rec.photo.pictures', $mixed, "$text$jpg$zip--m--\n"),
+        qr/^\[CF-BINARY-MIME\] Binary: misplaced binary/, 'photo then zip is rejected in an image group');
+    like($filter->('rec.photo.pictures', $mixed, "$text$zip$jpg--m--\n"),
+        qr/^\[CF-BINARY-MIME\] Binary: misplaced binary/, 'zip then photo is rejected in an image group');
+    like($filter->('rec.photo.pictures', $mixed, "$text$jpg$noname--m--\n"),
+        qr/^\[CF-BINARY-MIME\] Binary: misplaced binary/,
+        'photo then an attachment without a filename is rejected in an image group');
+}
+
 done_testing();
