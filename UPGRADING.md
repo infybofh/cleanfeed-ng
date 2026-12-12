@@ -65,6 +65,23 @@ version, and run `cleanfeed-admin.pl --check-config`.
   an idle feed the status files leave out the last articles until traffic
   resumes.
 
+- `cleanfeed-admin.pl --check-config` now fails (exit 1) when a list
+  exists but cannot be opened, and warns when a regex list has more than
+  5000 alternatives.
+- If you copied the EMP `saveart` lines of the example
+  `local_filter_reject`, update your copy: they now test the short reason
+  (`$short_reason`), and EMP rejects start appearing in the
+  `reject.emp-*` files.
+- Articles saved to the debug batch directory now have a blank line
+  between headers and body.
+- `badurls_tool/badurl.py`: the default expression now also counts
+  https:// URLs, so totals rise. A full URL or `www.` host in
+  `include_list` is written without its scheme and `www.`. A log whose first `hashlength` bytes contain
+  non-ASCII text gets a new fingerprint once: the first scan after the
+  upgrade takes it for a rotated log and counts its lines again until the
+  old counts expire (`expire_hours`). Logs with only ASCII text there
+  keep their fingerprint.
+
 ## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`

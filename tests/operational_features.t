@@ -1194,7 +1194,7 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
 # the expression would become part of it.
 SKIP: {
     my ($python) = grep { -x } map { "$_/python3" } split /:/, ($ENV{PATH} // '');
-    skip 'python3 not found; badurls_tool output not checked', 3 if not $python;
+    skip 'python3 not found; badurls_tool output not checked', 4 if not $python;
     my $dir = tempdir(CLEANUP => 1);
     open my $in, '<', "$FindBin::Bin/../badurls_tool/badurl.py" or die $!;
     my $tool = do { local $/; <$in> };
@@ -1209,7 +1209,8 @@ SKIP: {
             . "textfile = '$dir/bad_url_central'\nregex_safe = True\n"
             . "text_header = '# test output'\n",
         logfile_list => '', exclude_list => '',
-        include_list => "manual-tool.example\n",
+        include_list => "manual-tool.example\nhttps://full-url.example/offer\n"
+            . "www.www-only.example\nhttp://www.\n",
     );
     for my $name (keys %files) {
         open my $fh, '>', "$dir/$name" or die "$name: $!";
@@ -1227,10 +1228,15 @@ SKIP: {
     local $main::config_dir = $dir;
     my $re = '';
     read_regex('bad_url_central', \$re);
-    is($re, 'manual\-tool\.example|spam\-tool\.example',
+    is($re, 'manual\-tool\.example|full\-url\.example/offer|www\-only\.example|spam\-tool\.example',
         'badurl.py writes each expression alone on its line');
     like('see http://spam-tool.example/offer', qr/$HTTP\S*($re)/i,
         'generated bad_url_central matches the counted URL');
+    # cleanfeed matches the scheme itself before the listed expression.
+    like('see https://full-url.example/offer', qr/$HTTP\S*($re)/i,
+        'a full URL in include_list matches that URL');
+    like('see www.www-only.example/x', qr/$HTTP\S*($re)/i,
+        'a www. entry in include_list matches a bare www. URL');
 }
 
 # The local hook example returns a reason; filter_art() rejects it once.
@@ -1275,6 +1281,81 @@ SKIP: {
     like(filter_art() // '', qr/^\[CF-[^\]\s]+\] Historical AspNNTP campaign: Alan\z/,
         'example hook match gives one reject code and the reason once');
     is(($status{rejected} || 0) - $before, 1, 'example hook match counts one reject');
+}
+
+# The example local_filter_reject saves each EMP reject in its own bucket.
+# reject() passes the short EMP label as the second argument.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    open my $in, '<', "$FindBin::Bin/../examples/cleanfeed-local-hooks/cleanfeed.local.example" or die $!;
+    my $code = do { local $/; <$in> };
+    close $in;
+    open my $out, '>', "$dir/cleanfeed.local" or die $!;
+    print $out $code;
+    close $out;
+
+    no warnings qw(once redefine);
+    local (*local_filter_first, *local_filter_bot, *local_filter_last,
+        *local_filter_reject, *cfng_local_match);
+    local $main::config_dir = $dir;
+    get_config();
+    $config{$_} = '' for qw(statfile html_statfile metrics_status_file metrics_csv_file);
+    $config{metrics_enabled} = 0;
+    $config{debug_batch_directory} = "$dir/batch";
+    local %state = (cache_is_binary => 0);
+    local %hdr = (Subject => 'EMP bucket test', __BODY__ => "Body.\n", __LINES__ => 1);
+    for my $emp (['EMP duplicate detected by MD5 fingerprint', 'md5'],
+                 ['EMP posting-host/line-count threshold exceeded', 'phl'],
+                 ['EMP posting-identity/newsgroups threshold exceeded', 'phn'],
+                 ['EMP posting-host/high-risk-group threshold exceeded', 'phr'],
+                 ['EMP From/Subject/Lines threshold exceeded', 'fsl']) {
+        my ($verbose, $label) = @$emp;
+        like(reject($verbose, "EMP ($label)", "emp.$label") // '', qr/^\[CF-/,
+            "EMP ($label) is rejected");
+        ok(-s "$dir/batch/reject.emp-$label", "EMP ($label) is saved to reject.emp-$label");
+    }
+    $config{debug_batch_directory} = '';
+}
+
+# saveart() writes mbox articles that badurl.py reads: a blank line must
+# separate the headers from the body, or the body is read as headers.
+SKIP: {
+    my ($python) = grep { -x } map { "$_/python3" } split /:/, ($ENV{PATH} // '');
+    skip 'python3 not found; saveart output not scanned', 2 if not $python;
+    my $dir = tempdir(CLEANUP => 1);
+    local $config{debug_batch_directory} = $dir;
+    local $config{debug_batch_size} = 0;
+    local %state = (cache_is_binary => 0);
+    local $score = 0;
+    local %hdr = (
+        From => 'poster@example.invalid',
+        Subject => 'see http://header-only.example',
+        __BODY__ => "Visit http://body-first.example today.\n",
+        __LINES__ => 1,
+    );
+    saveart('cf.saved', 'cropped', 0);
+    saveart('cf.saved', 'full', 1);
+    my $scan = <<'PY';
+import sys, sqlite3
+sys.path.insert(0, sys.argv[1])
+import badurl as b
+b.con = sqlite3.connect(':memory:')
+b.cursor = b.con.cursor()
+b.CheckTables()
+b.config.hashlength, b.config.minimum_hits = 8, 1
+b.ScanFiles([sys.argv[2]], '2000-01-01 00:00:00')
+for hit, count in b.DB_Read():
+    print('HIT %s %d' % (hit, count))
+PY
+    local $ENV{PYTHONOPTIMIZE} = '';
+    open my $run, '-|', $python, '-B', '-c', $scan,
+        "$FindBin::Bin/../badurls_tool", "$dir/cf.saved" or die $!;
+    my $output = do { local $/; <$run> };
+    close $run;
+    like($output, qr/^HIT body-first\.example 2$/m,
+        'the first body paragraph of both saveart formats is scanned')
+        or diag $output;
+    unlike($output, qr/header-only/, 'a header URL is not counted as body');
 }
 
 # The test-group crosspost checks report CF-CROSSPOST-TEST, and

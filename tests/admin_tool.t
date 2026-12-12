@@ -22,7 +22,34 @@ sub check_config {
         or die "cannot run $admin: $!";
     my $out = do { local $/; <$fh> };
     close $fh;
-    return $out;
+    return wantarray ? ($out, $? >> 8) : $out;
+}
+
+# A list that exists but cannot be opened is an error, as for cleanfeed,
+# which then loads nothing from it.  A Unix socket stands in for an
+# unreadable file: open() fails on it even for root.
+{
+    require IO::Socket::UNIX;
+    my $dir = tempdir(CLEANUP => 1);
+    my $sock = IO::Socket::UNIX->new(Local => "$dir/bad_from", Listen => 1)
+        or die "socket: $!";
+    write_file("$dir/bad_subject", "^Plain\$\n");
+    my ($out, $exit) = check_config($dir);
+    like($out, qr/^Result: ERROR$/m, 'an unopenable list makes the result an error');
+    like($out, qr/^  cannot read \Q$dir\E\/bad_from: /m, 'the unopenable list is named');
+    is($exit, 1, 'an unopenable list makes the check fail');
+}
+
+# cleanfeed ignores a regex list of more than external_regex_max_count
+# (default 5000) alternatives; the checker warns about it.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    write_file("$dir/bad_subject", join('', map { "^s$_\$\n" } 1 .. 5000));
+    write_file("$dir/bad_from", join('', map { "^f$_\$\n" } 1 .. 5001));
+    my $out = check_config($dir);
+    like($out, qr/^  bad_from has 5001 alternatives; cleanfeed ignores it above external_regex_max_count \(default 5000\)$/m,
+        '5001 alternatives are reported');
+    unlike($out, qr/bad_subject has \d+ alternatives/, '5000 alternatives are not reported');
 }
 
 {
