@@ -156,6 +156,22 @@ sub logged {
     ok(logged('E', qr/EMP database could not be dumped/), 'open failure is logged as an error');
     ok(!logged('N', qr/Saved EMP database/), 'open failure is not logged as saved');
 
+    # A failed save when INN throttles must not make the resume replace the
+    # live history with the older dump.
+    $MD5history->{history} = { live_at_throttle => [ 4, time ] };
+    mkdir "$file.tmp" or die "mkdir: $!";
+    {
+        local %main::mode = (Mode => 'running', NewMode => 'throttled', reason => 'test');
+        filter_mode();
+    }
+    rmdir "$file.tmp";
+    {
+        local %main::mode = (Mode => 'throttled', NewMode => 'running', reason => 'test');
+        filter_mode();
+    }
+    is($MD5history->value('live_at_throttle'), 4,
+        'resume after a failed throttle save keeps the live history');
+
     SKIP: {
         skip 'no /dev/full on this host', 4 unless -c '/dev/full';
         # Writes to /dev/full fail with ENOSPC at print or close.
