@@ -13,17 +13,18 @@ version, and run `cleanfeed-admin.pl --check-config`.
 
 ## Unreleased
 
-- A filter reload no longer keeps policy table entries and `local_*` hooks
-  that were removed from `cleanfeed.local` (or with `cleanfeed.local`
-  itself); rules retired that way stop rejecting at the reload. A
-  `cleanfeed.local` that fails to load still keeps the previous ones.
+- A filter reload no longer keeps policy table entries and `local_*`
+  hooks that were removed from `cleanfeed.local` (or with
+  `cleanfeed.local` itself); rules retired that way stop rejecting at
+  the reload. A `cleanfeed.local` that fails to load still keeps the
+  previous ones.
 - Regex lists: a rule ending in a literal `\|` now matches, and so does
-  the rule after it. A list whose first line starts or last line ends with
-  an unescaped `|` no longer matches every article.
+  the rule after it. A list whose first line starts or last line ends
+  with an unescaped `|` no longer matches every article.
 - A list that could not be read is now loaded at the next `mtime` poll
-  after its permissions are repaired, without a forced reload; until then
-  the poll retries it and logs `Cannot open` each `bad_reload_interval`.
-
+  after its permissions are repaired, without a forced reload; until
+  then the poll retries it and logs `Cannot open` each
+  `bad_reload_interval`.
 - Configuration validation now rejects an EMP `*RateCutoff` equal to its
   `*RateCeiling`, and a `supersedes_max_*` value equal to or above
   `supersedes_ceiling`. Such a limit never fired, because counts stop at
@@ -32,56 +33,55 @@ version, and run `cleanfeed-admin.pl --check-config`.
   posting host whose Path ends in a bare `.POSTED` marker are no longer
   counted by PHR; before, all such articles in a flood group shared one
   counter and were rejected as `CF-EMP-PHR` together.
-- With `block_late_cancels => 1`, a cancel for a rejected Message-ID older
-  than `MIDmaxlife` is now accepted at offer time even before the next
-  history trim.
+- With `block_late_cancels => 1`, a cancel for a rejected Message-ID
+  older than `MIDmaxlife` is now accepted at offer time even before the
+  next history trim.
 - With `emp_dump_file` set, a restored dump is aged by the time since it
-  was saved, so fewer rejects follow a restart after a long downtime. The
-  dump is now written through `<emp_dump_file>.tmp` in the same directory
-  and renamed over the old file: the news user needs write access to that
-  directory, and a symlink or file mode set on the dump file is replaced.
-
-- The `peer_*` and `hierarchy_*` counters (status file and HTML report) now
-  count each article once, at its accept or reject. Audit, quarantine and
-  trusted-bypass events count only in `reject_rule_*`, so the peer and
-  hierarchy totals drop where such events occur.
-- With `metrics_enabled => 0`, audit events no longer fill the rule, peer
-  and hierarchy tables shown in the HTML report.
+  was saved, so fewer rejects follow a restart after a long downtime.
+  The dump is now written through `<emp_dump_file>.tmp` in the same
+  directory and renamed over the old file: the news user needs write
+  access to that directory, and a symlink or file mode set on the dump
+  file is replaced.
+- The `peer_*` and `hierarchy_*` counters (status file and HTML report)
+  now count each article once, at its accept or reject. Audit,
+  quarantine and trusted-bypass events count only in `reject_rule_*`, so
+  the peer and hierarchy totals drop where such events occur.
+- With `metrics_enabled => 0`, audit events no longer fill the rule,
+  peer and hierarchy tables shown in the HTML report.
 - A peer or hierarchy policy with `mode => 'off'` now also skips the
   byte-profile check in its default `policy` scope, even when the policy
   inherits `allow_binary => 0`.
 - The byte-profile threshold compares the exact share: a body just above
-  `binary_nonprintable_ratio_percent` (10.5% against 10) is now a finding,
-  and a reject with `binary_byte_profile_mode => 'reject'`.
-- yEnc `part=0` without `total=` is now an `invalid_part_number` finding,
-  and a reject with `malformed_encoding_mode => 'reject'`.
+  `binary_nonprintable_ratio_percent` (10.5% against 10) is now a
+  finding, and a reject with `binary_byte_profile_mode => 'reject'`.
+- yEnc `part=0` without `total=` is now an `invalid_part_number`
+  finding, and a reject with `malformed_encoding_mode => 'reject'`.
 - The metrics CSV gets a row every `metrics_csv_interval` (default 300
-  seconds) during traffic; before, rows followed `stats_interval` (default
-  3600). Expect about twelve times as many rows with the defaults.
-- Status snapshots are written before the current article is counted: the
-  first snapshot after a load or reload shows the counts before that
+  seconds) during traffic; before, rows followed `stats_interval`
+  (default 3600). Expect about twelve times as many rows with the
+  defaults.
+- Status snapshots are written before the current article is counted:
+  the first snapshot after a load or reload shows the counts before that
   article, and `articles` no longer runs one ahead of `accepted` plus
   `rejected`. A snapshot is written when the next article arrives, so on
-  an idle feed the status files leave out the last articles until traffic
-  resumes.
-
+  an idle feed the status files leave out the last articles until
+  traffic resumes.
 - `cleanfeed-admin.pl --check-config` now fails (exit 1) when a list
   exists but cannot be opened, and warns when a regex list has more than
   5000 alternatives.
 - If you copied the EMP `saveart` lines of the example
-  `local_filter_reject`, update your copy: they now test the short reason
-  (`$short_reason`), and EMP rejects start appearing in the
+  `local_filter_reject`, update your copy: they now test the short
+  reason (`$short_reason`), and EMP rejects start appearing in the
   `reject.emp-*` files.
 - Articles saved to the debug batch directory now have a blank line
   between headers and body.
 - `badurls_tool/badurl.py`: the default expression now also counts
   https:// URLs, so totals rise. A full URL or `www.` host in
-  `include_list` is written without its scheme and `www.`. A log whose first `hashlength` bytes contain
-  non-ASCII text gets a new fingerprint once: the first scan after the
-  upgrade takes it for a rotated log and counts its lines again until the
-  old counts expire (`expire_hours`). Logs with only ASCII text there
-  keep their fingerprint.
-
+  `include_list` is written without its scheme and `www.`. A log whose
+  first `hashlength` bytes contain non-ASCII text gets a new fingerprint
+  once: the first scan after the upgrade takes it for a rotated log and
+  counts its lines again until the old counts expire (`expire_hours`).
+  Logs with only ASCII text there keep their fingerprint.
 - MIME part headers in the body count only when the article's own
   `Content-Type` is `multipart/*` or `message/*`. A `text/plain` post,
   or one without `Content-Type`, that quotes lines such as
