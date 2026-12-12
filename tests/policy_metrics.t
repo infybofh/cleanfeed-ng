@@ -20,6 +20,8 @@ package main;
 our (%hdr, %state, %config, %Peer_Policies, %Hierarchy_Policies,
      %policy_rule_count, %policy_peer_count, %policy_hierarchy_count,
      @groups, %status, $now, $Start_Time, %timer, $config_dir);
+our ($Runtime_Banner_Logged, $Last_Trim, $Last_Stats, $Last_Bad_Mtime_Check,
+     $Last_Metrics_CSV);
 
 do "$FindBin::Bin/../cleanfeed" or die "Cannot load cleanfeed: $@ $!";
 
@@ -146,6 +148,130 @@ like($text, qr/^accepted=8$/m, 'status contains accepted count');
     get_config();
     read_hashes();
     is($main::Config_Fingerprint, '', 'disabling fingerprint clears the old value');
+}
+
+# Counters and snapshots from filter_art(): peer and hierarchy tables count
+# each article once, metrics_enabled => 0 leaves the tables empty, the CSV
+# row follows its own interval, and a snapshot never counts an article whose
+# verdict is still open.
+{
+    get_config();
+    my $mdir = tempdir(CLEANUP => 1);
+    $config{$_} = '' for qw(statfile html_statfile metrics_status_file
+        metrics_csv_file debug_batch_directory emp_dump_file);
+    $config{$_} = 0 for qw(malformed_encoding_check binary_byte_profile_enabled
+        path_sanity_enabled anomaly_rate_enabled block_late_cancels do_md5
+        do_phl do_phn do_phr do_fsl do_scoring_filter timer_info
+        metrics_syslog inn_syslog_status policy_log_matches);
+    $config{long_line_mode} = 'off';
+    $config{policy_enabled} = 1;
+    $config{policy_mode} = 'audit';
+    $config{policy_default_max_bytes} = 10;
+    $config{policy_default_allow_binary} = 1;
+    local %Peer_Policies = ();
+    local %Hierarchy_Policies = ();
+    $Runtime_Banner_Logged = 1;
+    $Last_Trim = $Last_Stats = $Last_Bad_Mtime_Check = $Last_Metrics_CSV = time;
+
+    my $art = sub {
+        my ($n) = @_;
+        %hdr = (
+            From => 'poster@example.invalid',
+            Subject => "Metrics check $n",
+            Newsgroups => 'comp.misc',
+            'Message-ID' => "<metrics-$n\@example.invalid>",
+            Path => 'peer.example!not-for-mail',
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Transfer-Encoding' => '8bit',
+            __BODY__ => "A plain body longer than the size limit.\r\n",
+            __LINES__ => 1,
+        );
+        return filter_art();
+    };
+    my $reset = sub {
+        %policy_rule_count = ();
+        %policy_peer_count = ();
+        %policy_hierarchy_count = ();
+        %status = map { $_ => 0 }
+            qw(articles accepted rejected refused audited quarantined);
+    };
+    my $sum = sub { my $s = 0; $s += $_ for values %{$_[0]}; return $s };
+    my $slurp = sub {
+        open my $in, '<', $_[0] or return '';
+        local $/;
+        return scalar <$in>;
+    };
+
+    $reset->();
+    is($art->(1), '', 'size audit accepts the article');
+    is($status{audited}, 1, 'size audit is counted as audited');
+    is($policy_rule_count{'policy.size'}, 1, 'audit event is counted by rule');
+    is($policy_rule_count{accepted}, 1, 'acceptance is counted by rule');
+    is($sum->(\%policy_peer_count), 1,
+        'audited accepted article is counted once in the peer table');
+    is($sum->(\%policy_hierarchy_count), 1,
+        'audited accepted article is counted once in the hierarchy table');
+
+    $reset->();
+    $config{metrics_enabled} = 0;
+    is($art->(2), '', 'size audit accepts the article with metrics off');
+    is($status{audited}, 1, 'audit decision still runs with metrics off');
+    is(mode_result('audit', 'structure.body_line', 'Body line too long'), '',
+        'audit finding accepts with metrics off');
+    is(scalar(keys %policy_rule_count) + scalar(keys %policy_peer_count)
+        + scalar(keys %policy_hierarchy_count), 0,
+        'metrics off leaves the rule, peer and hierarchy tables empty');
+    $config{metrics_enabled} = 1;
+
+    # CSV due, statistics not due: one row, no HTML regeneration.
+    my $csv = "$mdir/metrics.csv";
+    my $html = "$mdir/stats.html";
+    $config{metrics_csv_file} = $csv;
+    $config{html_statfile} = $html;
+    $config{metrics_csv_interval} = 300;
+    $config{stats_interval} = 3600;
+    $Last_Stats = time;
+    $Last_Metrics_CSV = time - 301;
+    $reset->();
+    $art->(3);
+    my @rows = split /\n/, $slurp->($csv);
+    is(scalar(@rows), 2, 'due CSV row is written during traffic between statistics runs');
+    ok(!-e $html, 'the CSV row does not regenerate the HTML statistics');
+    $art->(4);
+    @rows = split /\n/, $slurp->($csv);
+    is(scalar(@rows), 2, 'no second CSV row before metrics_csv_interval');
+    $config{metrics_csv_file} = '';
+    $config{html_statfile} = '';
+
+    my $status_file = "$mdir/status";
+    $config{metrics_status_file} = $status_file;
+    my $snapshot = sub {
+        my %v = $slurp->($status_file) =~ /^(articles|accepted|rejected)=(\d+)$/mg;
+        return \%v;
+    };
+
+    # The forced snapshot after (re)load, on the first article.
+    $reset->();
+    $Runtime_Banner_Logged = 0;
+    $Last_Stats = time;
+    is($art->(5), '', 'first article after load is accepted');
+    my $s = $snapshot->();
+    ok(defined $s->{articles}, 'first article after load writes a snapshot');
+    is($s->{articles}, ($s->{accepted} || 0) + ($s->{rejected} || 0),
+        'load snapshot counts no article without its verdict');
+
+    # The periodic snapshot on a rejected article.
+    $config{policy_mode} = 'reject';
+    $reset->();
+    unlink $status_file;
+    like($art->(6), qr/^\[CF-POLICY-SIZE\]/, 'size policy rejects in reject mode');
+    ok(!-e $status_file, 'no snapshot before stats_interval');
+    $Last_Stats = time - 3601;
+    like($art->(7), qr/^\[CF-POLICY-SIZE\]/, 'second article is rejected too');
+    $s = $snapshot->();
+    is($s->{articles}, 1, 'periodic snapshot holds the article with a verdict');
+    is($s->{articles}, ($s->{accepted} || 0) + ($s->{rejected} || 0),
+        'periodic snapshot counts no article without its verdict');
 }
 
 done_testing();

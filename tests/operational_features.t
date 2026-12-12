@@ -52,6 +52,18 @@ $hdr{__BODY__}="=ybegin line=128 size=250000 name=x.bin\nabc\n=yend size=250000 
 @f=encoding_findings();
 is(scalar(@f),0,'valid single-part sizes accepted');
 
+# Part numbers start at 1; total= is optional, so part=0 is invalid without it.
+for my $case (['part=0 total=2', 1, 'part=0 with a total'],
+              ['part=0', 1, 'part=0 without a total'],
+              ['part=1', 0, 'part=1 without a total']) {
+    delete $state{binary_scan_body};
+    local $hdr{__BODY__} = "=ybegin $case->[0] line=128 size=3 name=x.bin\n"
+        . "=ypart begin=1 end=3\nabc\n=yend size=3 pcrc32=12345678\n";
+    my $invalid = grep { $_->[0] eq 'yenc.structure.invalid_part_number' } encoding_findings();
+    is($invalid, $case->[1], "invalid_part_number: $case->[2]");
+}
+delete $state{binary_scan_body};
+
 # Short Base64 bodies are payloads too; plain text is not.
 for my $case (["VGhhbmtzIQ0K\n", 0, 'short Base64 body'], ["0JRhIQ0K\r\n", 0, 'short Base64 body with CRLF'],
               ["QQ==\n", 0, 'one-byte Base64 body'], ["Thanks, see you!\n", 1, 'plain text under base64']) {
@@ -113,6 +125,31 @@ is(scalar(@f),0,'policy scope skips byte profile when binary is allowed');
 $config{policy_default_allow_binary}=0;
 @f=byte_profile_findings();
 is($f[0][0],'binary.byte_profile','policy scope profiles body when binary is forbidden');
+
+# A hierarchy policy with mode off switches the policy off for its groups,
+# also for the byte profile that inherits allow_binary => 0.
+{
+    local %Hierarchy_Policies=('^alt\.binaries\.' => { mode => 'off' });
+    local @groups=('alt.binaries.misc');
+    @f=byte_profile_findings();
+    is(scalar(@f),0,'policy scope skips byte profile when the hierarchy policy is off');
+    $Hierarchy_Policies{'^alt\.binaries\.'}{mode}='reject';
+    @f=byte_profile_findings();
+    is($f[0][0],'binary.byte_profile','policy scope profiles again once the hierarchy mode is not off');
+}
+
+# The threshold compares the exact share: 10.5% is above 10%.
+{
+    local $config{binary_byte_profile_scope}='all';
+    local $config{binary_ratio_scan_bytes}=5000;
+    local $config{binary_nonprintable_ratio_percent}=10;
+    for my $case ([500, 0], [525, 1], [550, 1]) {
+        my ($bad, $want) = @$case;
+        local $hdr{__BODY__} = ("\x00" x $bad) . ('a' x (5000 - $bad));
+        @f=byte_profile_findings();
+        is(scalar(@f), $want, "$bad of 5000 control bytes against a 10% threshold");
+    }
+}
 
 # Historical EMP reasons must remain precisely classified even when an old
 # local hook still uses the text classifier instead of an explicit rule.
