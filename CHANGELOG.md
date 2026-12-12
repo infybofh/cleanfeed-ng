@@ -2,10 +2,11 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
-## Unreleased
+## 2026.12.8-gw - go-while/cleanfeed-ng fork release
 
-Fixes from a review of 2026.12.7-gw by Muse Ember 1.1, sent in by an
-anonymous submitter.
+2026.12.7-gw plus the fixes from a review of 2026.12.7-gw by Muse Ember
+1.1, sent in by an anonymous submitter. See
+`RELEASE-NOTES-2026.12.8-gw.md` and `UPGRADING.md`.
 
 ### Fixed
 
