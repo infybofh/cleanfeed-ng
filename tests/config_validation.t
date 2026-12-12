@@ -29,6 +29,30 @@ local $config{MD5RateCutoff} = 10;
 local $config{MD5RateCeiling} = 5;
 ok(!validate_configuration(), 'cutoff above ceiling is rejected');
 
+# Counts are clamped at the ceiling, so a cutoff equal to it never fires.
+for my $case ([4, 1, 'below'], [5, 0, 'equal to'], [6, 0, 'above']) {
+    my ($cut, $ok, $what) = @$case;
+    for my $prefix (qw(MD5 PHL PHN PHR FSL)) {
+        get_config();
+        $config{"${prefix}RateCutoff"} = $cut;
+        $config{"${prefix}RateCeiling"} = 5;
+        is(validate_configuration() ? 1 : 0, $ok,
+            "${prefix}RateCutoff $what ${prefix}RateCeiling");
+    }
+    for my $key (qw(supersedes_max_faq supersedes_max_unmoderated
+            supersedes_max_moderated supersedes_max_all_moderated
+            supersedes_max_unknown_active)) {
+        get_config();
+        $config{supersedes_ceiling} = 5;
+        $config{$_} = 1 for qw(supersedes_max_faq
+            supersedes_max_unmoderated supersedes_max_moderated
+            supersedes_max_all_moderated supersedes_max_unknown_active);
+        $config{$key} = $cut;
+        is(validate_configuration() ? 1 : 0, $ok,
+            "$key $what supersedes_ceiling");
+    }
+}
+
 get_config();
 local $config{group_class_cache_entries} = 65537;
 ok(!validate_configuration(), 'group classification cache is bounded');

@@ -341,7 +341,27 @@ for my $guard (0, 1) {
     $MIDhistory->{history}{old} = time - 7200;
     $hdr{'Message-ID'} = "<maintenance-$guard-2\@example.invalid>";
     like(filter_art(), qr/^\[$code\]/, "$code rejects a second article");
-    ok($MIDhistory->check('old'), "$code skips trim inside interval");
+    ok(exists $MIDhistory->{history}{old}, "$code skips trim inside interval");
+}
+
+# An offered cancel is checked against the ID's age, not only against the
+# periodic trim, which runs only from filter_art().
+{
+    local $config{do_mid_filter} = 1;
+    local $config{block_late_cancels} = 1;
+    local $MIDhistory = Cleanfeed::Queue->new();
+    $MIDhistory->maxlife(3600);
+    local $Last_Trim = time;
+    $MIDhistory->add('<fresh@example.invalid>');
+    $MIDhistory->{history}{'<expired@example.invalid>'} = time - 7200;
+    is(filter_messageid('<cancel.fresh@example.invalid>'), 'No',
+        'cancel of a fresh rejected ID is refused at offer time');
+    is(filter_messageid('<cancel.abcd.fresh@example.invalid>'), 'No',
+        'hashed cancel of a fresh rejected ID is refused at offer time');
+    is(filter_messageid('<cancel.expired@example.invalid>'), '',
+        'cancel of an expired rejected ID is accepted before any trim');
+    is(filter_messageid('<cancel.abcd.expired@example.invalid>'), '',
+        'hashed cancel of an expired rejected ID is accepted before any trim');
 }
 
 # policy scope follows the master switch even if a hierarchy rule remains.
