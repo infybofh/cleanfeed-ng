@@ -816,10 +816,18 @@ sub validate_configuration {
         and defined $config{anomaly_window}
         and $config{anomaly_window} =~ /\A0+\z/;
 
+    # Counts are clamped at the ceiling, so a limit must stay below it to fire.
     for my $prefix (qw(MD5 PHL PHN PHR FSL)) {
         my ($cut, $ceil) = @config{"${prefix}RateCutoff", "${prefix}RateCeiling"};
-        push @errors, "${prefix}RateCutoff must not exceed ${prefix}RateCeiling"
-            if defined $cut and defined $ceil and $cut > $ceil;
+        push @errors, "${prefix}RateCutoff must be below ${prefix}RateCeiling"
+            if defined $cut and defined $ceil and $cut >= $ceil;
+    }
+    for my $key (qw(supersedes_max_faq supersedes_max_unmoderated
+            supersedes_max_moderated supersedes_max_all_moderated
+            supersedes_max_unknown_active)) {
+        push @errors, "$key must be below supersedes_ceiling"
+            if defined $config{$key} and defined $config{supersedes_ceiling}
+                and $config{$key} >= $config{supersedes_ceiling};
     }
 
     my @regex_keys = qw(
@@ -1895,7 +1903,9 @@ sub filter_art {
                 # We (probably) don't want to filter our immediate peers.
                 if ($exc_count > 1) {
                     $server =~ s/.*!//; # Strip all but the right-most entry.
-                    if ($PHRhistory->add("$server")) {
+                    # A bare .POSTED marker is no source; never share its key.
+                    if ($server ne '' and $server ne '.posted'
+                            and $PHRhistory->add("$server")) {
                         my $rej = reject('EMP Path/high-risk-group threshold exceeded', 'EMP (phr)', 'emp.phr');
                         return $rej if defined $rej and $rej ne '';
                     }
@@ -4664,18 +4674,23 @@ sub checkrotate {
 sub dump_emp {
     return if not $config{emp_dump_file};
 
-    if (not open(DUMP, ">$config{emp_dump_file}")) {
+    # Replace the old dump only after a complete write.
+    my $tmp = "$config{emp_dump_file}.tmp";
+    my $ok = open(DUMP, '>', $tmp);
+    if ($ok) {
+        $ok &&= $MD5history->dump('MD5history', \*DUMP) if $MD5history;
+        $ok &&= $PHLhistory->dump('PHLhistory', \*DUMP) if $PHLhistory;
+        $ok &&= $PHNhistory->dump('PHNhistory', \*DUMP) if $PHNhistory;
+        $ok &&= $PHRhistory->dump('PHRhistory', \*DUMP) if $PHRhistory;
+        $ok &&= $FSLhistory->dump('FSLhistory', \*DUMP) if $FSLhistory;
+        $ok = close(DUMP) && $ok;
+        $ok &&= rename($tmp, $config{emp_dump_file});
+    }
+    if (not $ok) {
         slog('E', "EMP database could not be dumped: $!");
+        unlink $tmp;
         return;
     }
-
-    $MD5history->dump('MD5history', \*DUMP) if $MD5history;
-    $PHLhistory->dump('PHLhistory', \*DUMP) if $PHLhistory;
-    $PHNhistory->dump('PHNhistory', \*DUMP) if $PHNhistory;
-    $PHRhistory->dump('PHRhistory', \*DUMP) if $PHRhistory;
-    $FSLhistory->dump('FSLhistory', \*DUMP) if $FSLhistory;
-
-    close DUMP;
 
     slog('N', 'Saved EMP database.');
 }
@@ -4684,6 +4699,10 @@ sub restore_emp {
     return if not $config{emp_dump_file} or not -r $config{emp_dump_file};
 
     do $config{emp_dump_file};
+    if ($@) {
+        slog('E', "EMP database could not be restored: $@");
+        return;
+    }
 
     # delete the data of checks which have been disabled since the last dump
     undef $MD5history if not $config{do_md5};
@@ -4691,6 +4710,10 @@ sub restore_emp {
     undef $PHNhistory if not $config{do_phn};
     undef $PHRhistory if not $config{do_phr};
     undef $FSLhistory if not $config{do_fsl};
+
+    # apply the decay due since the dump before new hits count
+    $_->decay for grep { $_ } $MD5history, $PHLhistory, $PHNhistory,
+        $PHRhistory, $FSLhistory;
 
     # We can't syslog at startup because INN doesn't provide the callbacks
     # in time
@@ -4902,6 +4925,25 @@ sub trim {
     delete @{$self->{history}}{@del};
 }
 
+# Like trim, but apply every decay step due since each entry's timestamp
+# (for a restored history; each step lowers the count, so this ends).
+sub decay {
+    my ($self) = @_;
+    my $now = time;
+
+    my @del;
+    while (my ($id, $val) = each %{$self->{history}}) {
+        $val->[0] = $self->{rateceiling} if $val->[0] > $self->{rateceiling};
+        while ($val->[0] >= 1
+                and $now - $val->[1] > ($self->{dectable}->[$val->[0]] || 0)) {
+            $val->[1] += $self->{dectable}->[$val->[0]] || 0;
+            $val->[0]--;
+        }
+        push @del, $id if $val->[0] < 1;
+    }
+    delete @{$self->{history}}{@del};
+}
+
 sub value {
     my ($self, $elem) = @_;
     return 0 unless exists $self->{history}->{$elem};
@@ -4928,7 +4970,7 @@ sub dump {
 
     my $dd = Data::Dumper->new([ $self->{history} ], [ $name.'->{history}' ]);
     $dd->Indent(1);
-    print $fd $dd->Dumpxs;
+    return print $fd $dd->Dumpxs;
 }
 
 sub items {
@@ -4972,7 +5014,9 @@ sub add {
 sub check {
     my ($self, $elem) = @_;
 
-    return 1 if exists $self->{history}->{$elem};
+    # An ID past its lifetime counts as absent, also before the next trim.
+    return 1 if exists $self->{history}->{$elem}
+        and time - $self->{history}->{$elem} <= $self->{maxlife};
     return 0;
 }
 
