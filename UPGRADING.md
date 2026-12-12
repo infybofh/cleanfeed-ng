@@ -11,6 +11,19 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased
+
+- A filter reload no longer keeps policy table entries and `local_*` hooks
+  that were removed from `cleanfeed.local` (or with `cleanfeed.local`
+  itself); rules retired that way stop rejecting at the reload. A
+  `cleanfeed.local` that fails to load still keeps the previous ones.
+- Regex lists: a rule ending in a literal `\|` now matches, and so does
+  the rule after it. A list whose first line starts or last line ends with
+  an unescaped `|` no longer matches every article.
+- A list that could not be read is now loaded at the next `mtime` poll
+  after its permissions are repaired, without a forced reload; until then
+  the poll retries it and logs `Cannot open` each `bad_reload_interval`.
+
 ## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`
