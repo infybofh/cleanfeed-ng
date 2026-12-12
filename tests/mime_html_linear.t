@@ -135,6 +135,8 @@ for my $h ('Content-Disposition: attachment; filename="x.html"',
            'Content-Disposition: attachment; filename=x.htm',
            "Content-Disposition: attachment; filename='x.HTM'; size=10",
            "Content-Disposition: attachment; filename=\"x.html\"\r",
+           'Content-Disposition: attachment; filename="x.html "',
+           'Content-Disposition: attachment; filename="x.html."',
            'Content-Base: "file:///home/u/x.html"') {
     like(attachment_verdict($h), qr/^\[CF-HTML-ATTACHMENT\]/, "HTML attachment is rejected: $h");
 }
