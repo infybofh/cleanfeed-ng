@@ -88,4 +88,59 @@ local $ENV{PYTHONOPTIMIZE} = '';
 open my $run, '-|', $python, '-B', '-c', $check, "$root/badurls_tool", $dir or die $!;
 my $output = do { local $/; <$run> };
 ok(close($run), 'expiry survives rescan and preserves new hits') or diag $output;
+
+# Run a check against badurl.py and its default config.py in a fresh
+# directory and database; the check prints what failed.
+sub badurl_check {
+    my ($code, $name) = @_;
+    my $work = tempdir(CLEANUP => 1);
+    my $setup = <<'PY';
+import os, sys, sqlite3
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import badurl as b
+os.chdir(sys.argv[2])
+b.con = sqlite3.connect(':memory:')
+b.cursor = b.con.cursor()
+b.CheckTables()
+c = b.config
+c.minimum_hits = 1
+def hits(text):
+    Path('news.log').write_bytes(text.encode('utf-8'))
+    b.ScanFiles(['news.log'], '2000-01-01 00:00:00')
+    return dict(b.DB_Read())
+PY
+    open my $py, '-|', $python, '-B', '-c', $setup . $code, "$root/badurls_tool", $work or die $!;
+    my $out = do { local $/; <$py> };
+    ok(close($py), $name) or diag $out;
+}
+
+# The fingerprint covers hashlength bytes, the unit of the size check: a
+# short log with multibyte text keeps its fingerprint when it grows.
+badurl_check(<<'PY', 'appending to a short multibyte log is not a rotation');
+c.hashlength = 90
+text = 'Subject: ' + '\u00e9' * 25 + '\n\n' + 'http://multibyte.example\n' * 2
+assert len(text) < c.hashlength <= len(text.encode('utf-8'))
+b.utcnow = lambda: '2026-01-01 00:00:00'
+assert hits(text) == {'multibyte.example': 2}
+b.utcnow = lambda: '2026-01-02 00:00:00'
+got = hits(text + 'plain text\n')
+assert got == {'multibyte.example': 2}, got
+PY
+
+# A row of only blanks is no entry; as '' it would match every host.
+badurl_check(<<'PY', 'a whitespace-only list row is ignored');
+Path('list').write_text('   \nreal.example  \n\t\n')
+got = b.File2List('list')
+assert got == ['real.example'], got
+assert not b.Excluded('unrelated.example', got)
+PY
+
+# The default expression counts https:// URLs, once per line.
+badurl_check(<<'PY', 'the default regex counts https URLs');
+c.hashlength = 8
+got = hits('Subject: x\n\nhttps://secure-only.example/a\nhttp://plain-only.example/b\n'
+           'https://secure-only.example/c and https://second.example/d\n')
+assert got == {'secure-only.example': 2, 'plain-only.example': 1}, got
+PY
 done_testing();
