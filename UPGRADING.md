@@ -11,6 +11,15 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased
+
+- The EMP dump (`emp_dump_file`) is now created with mode 0600, owner
+  only: it holds posting hosts and accounts. Tools that read it as
+  another user need a change.
+- An HTML file attachment whose `Content-Disposition` or `Content-Base`
+  header is folded onto the next line is now rejected as
+  `CF-HTML-ATTACHMENT`, like an unfolded one.
+
 ## 2026.12.7-gw
 
 - A filter reload no longer keeps policy table entries and `local_*`

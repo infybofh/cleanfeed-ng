@@ -2,6 +2,16 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- The EMP dump was created with the process umask (usually 0644) and
+  followed a symlink left at its temporary name; it is now created
+  owner-only (0600) and never through a symlink.
+- A folded `Content-Disposition` or `Content-Base` header hid an `.html`
+  file name from the HTML attachment check.
+
 ## 2026.12.7-gw - go-while/cleanfeed-ng fork release
 
 2026.12.6-gw plus the fixes from the second Astra 6.3 review below. See

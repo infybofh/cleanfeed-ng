@@ -1794,8 +1794,9 @@ sub filter_art {
                 # ".htm" after any later one also follows the first one.
                 # The ".htm" must end the name (index.html.patch is no HTML);
                 # a trailing space or dot is dropped when the file is saved.
-                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?filename)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
-                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?file:)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im);
+                # A header may be folded onto the next lines.
+                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>(?:[^\n]|\n(?=[\t ]))*?filename)(?:[^\n]|\n(?=[\t ]))*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
+                or $hdr{__BODY__} =~ /^Content-Base:(?>(?:[^\n]|\n(?=[\t ]))*?file:)(?:[^\n]|\n(?=[\t ]))*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im);
 
             # Only one of the following two subsections can be applied,
             # depending on the state of config{block_html_multipart}.  If it's
@@ -4766,9 +4767,14 @@ sub checkrotate {
 sub dump_emp {
     return if not $config{emp_dump_file};
 
-    # Replace the old dump only after a complete write.
+    # Replace the old dump only after a complete write.  The dump holds
+    # posting hosts and accounts: owner-only, and a stale temporary file or
+    # symlink is removed instead of followed.
+    require Fcntl;
     my $tmp = "$config{emp_dump_file}.tmp";
-    my $ok = open(DUMP, '>', $tmp);
+    unlink $tmp;
+    my $ok = sysopen(DUMP, $tmp,
+        Fcntl::O_WRONLY() | Fcntl::O_CREAT() | Fcntl::O_EXCL(), 0600);
     if ($ok) {
         $ok &&= $MD5history->dump('MD5history', \*DUMP) if $MD5history;
         $ok &&= $PHLhistory->dump('PHLhistory', \*DUMP) if $PHLhistory;
