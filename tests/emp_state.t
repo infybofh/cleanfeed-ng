@@ -184,17 +184,16 @@ sub logged {
     is($MD5history->value('live_at_throttle'), 4,
         'resume after a failed throttle save keeps the live history');
 
-    SKIP: {
-        skip 'no /dev/full on this host', 4 unless -c '/dev/full';
-        # Writes to /dev/full fail with ENOSPC at print or close.
-        symlink('/dev/full', "$file.tmp") or die "symlink: $!";
+    {
+        # A failed write of the history (as on a full disk) is a failure.
+        no warnings 'redefine';
+        local *Cleanfeed::RateLimit::dump = sub { return 0 };
         @Captured_Syslog = ();
         dump_emp();
         ok(file_content($file) eq $good, 'write failure keeps the old dump');
         ok(logged('E', qr/EMP database could not be dumped/), 'write failure is logged as an error');
         ok(!logged('N', qr/Saved EMP database/), 'write failure is not logged as saved');
-        ok(!-l "$file.tmp", 'the failed temporary file is removed');
-        unlink "$file.tmp";
+        ok(!-e "$file.tmp", 'the failed temporary file is removed');
     }
 
     # A truncated dump is not restored and is reported.
