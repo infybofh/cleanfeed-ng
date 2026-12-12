@@ -542,7 +542,8 @@ site-sensitive detectors default to audit mode and can be disabled separately.
 External list reload:
 - bad_reload_mode selects mtime, articles, or both.
 - bad_reload_interval controls inexpensive stat() checks.
-- only changed files cause a reload when mtime mode is used.
+- only changed files, and files that could not be read, cause a reload
+  when mtime mode is used.
 
 External regular-expression safety:
 - syntax errors preserve the previous last-known-good compiled expression;

@@ -4,6 +4,17 @@ All notable changes to cleanfeed-ng are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- A filter reload drops `%Peer_Policies`, `%Hierarchy_Policies` entries and
+  `local_*` hooks that the new `cleanfeed.local` no longer defines. A
+  `cleanfeed.local` that fails to load keeps the previous ones.
+- A regex list rule ending in a literal `\|` keeps the separator to the
+  next rule, and an unescaped `|` at the start or end of a line no longer
+  leaves an empty alternative that matched every article.
+- A list that could not be read is read again at the next `mtime` poll, so
+  repairing its permissions is enough to load it.
+
 ### Tests
 
 - Let tests fail where they could not: the `study()` check in
