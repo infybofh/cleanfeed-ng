@@ -203,12 +203,8 @@ def Excluded(entry, list_to_exclude):
 
 def RegexSafe(regex):
     """Manipulate a passed fqdn to make it regex friendly"""
-    regex = regex.lower()
-    regex = regex.replace('.', r'\.')
-    regex = regex.replace('-', r'\-')
-    # This should never happen but best to be careful.
-    regex = regex.replace('||', '|')
-    return regex
+    # Escape every regex character; a full URL may hold ? + ( [ and more.
+    return re.sub(r'([.^$*+?{}\[\]\\|()\-])', r'\\\1', regex.lower())
 
 
 def ScanFiles(files, cutoff):

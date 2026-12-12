@@ -27,10 +27,10 @@ All notable changes to cleanfeed-ng are documented here.
 - With `block_late_cancels`, a cancel offered for a rejected Message-ID
   past `MIDmaxlife` is no longer refused while the next history trim is
   still pending.
-- Configuration validation now reports an EMP rate cutoff equal to its
-  ceiling, and a `supersedes_max_*` limit at or above
+- Configuration validation now rejects an EMP rate cutoff equal to its
+  ceiling, and warns about a `supersedes_max_*` limit at or above
   `supersedes_ceiling`; counts stop at the ceiling, so such a limit never
-  fired.
+  fires.
 - A restored EMP dump (`emp_dump_file`) now applies the decay due for the
   time since it was saved, so old counts no longer cause rejects on the
   next matching article.

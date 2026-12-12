@@ -53,7 +53,7 @@ for my $f (@files) {
   }
   # cleanfeed joins the lines with | and ignores the whole list above
   # external_regex_max_count alternatives.
-  (my $joined = join('|', @rules)) =~ s/\|\|/|/g;
+  (my $joined = join('|', @rules)) =~ s/(?<!\\)((?:\\\\)*)\|\|+/$1|/g;
   my $alternatives = 1 + ($joined =~ tr/|//);
   push @warnings, "$f has $alternatives alternatives; cleanfeed ignores it above external_regex_max_count (default 5000)"
       if @rules && $alternatives > 5000;
@@ -101,7 +101,7 @@ if ($article) {
 exit(@errors?1:0);
 sub rules_from { my($p)=@_; my @r; open my $fh,'<',$p or return unreadable($p); while(<$fh>){s/#.*//;s/^\s+|\s+$//g;next unless length;push @r,split(/\s+/);}close$fh;return @r; }
 # Regex files: one expression per line, as cleanfeed reads them.
-sub regex_rules_from { my($p)=@_; my @r; open my $fh,'<',$p or return unreadable($p); while(my $l=<$fh>){$l=~s/^\s+|\s+\z//g;next if $l eq '' or $l=~/^#/;push @r,$l;}close$fh;return @r; }
+sub regex_rules_from { my($p)=@_; my @r; open my $fh,'<',$p or return unreadable($p); while(my $l=<$fh>){$l=~s/^\s+|\s+\z//g;next if $l eq '' or $l=~/^#/;$l=~s/^\|+//;$l=~s/(?<!\\)((?:\\\\)*)\|+\z/$1/;next if $l eq '';push @r,$l;}close$fh;return @r; }
 sub unreadable { my($p)=@_; push @errors, "cannot read $p: $!"; return; }
 sub slurp { my($p)=@_; open my $fh,'<',$p or die "$p: $!\n"; local $/; my $x=<$fh>;close$fh;return$x; }
 sub line_count { my($x)=@_; my @l=grep { /\S/ && !/^\s*#/ } split(/\n/,$x); return scalar@l; }

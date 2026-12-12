@@ -26,9 +26,12 @@ version, and run `cleanfeed-admin.pl --check-config`.
   then the poll retries it and logs `Cannot open` each
   `bad_reload_interval`.
 - Configuration validation now rejects an EMP `*RateCutoff` equal to its
-  `*RateCeiling`, and a `supersedes_max_*` value equal to or above
-  `supersedes_ceiling`. Such a limit never fired, because counts stop at
-  the ceiling; lower the limit or raise the ceiling to make it work.
+  `*RateCeiling`: such a cutoff never fired, because counts stop at the
+  ceiling. A `supersedes_max_*` value equal to or above
+  `supersedes_ceiling` is logged as a warning and the configuration still
+  loads. If you lower `supersedes_ceiling` to 45 or below, lower
+  `supersedes_max_faq` (default 45) and `supersedes_max_all_moderated`
+  (default 35) below it too, or those limits never fire.
 - With `phr_aggressive => 1` and `flood_groups` set, articles without a
   posting host whose Path ends in a bare `.POSTED` marker are no longer
   counted by PHR; before, all such articles in a flood group shared one

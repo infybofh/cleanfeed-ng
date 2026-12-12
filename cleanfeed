@@ -851,11 +851,16 @@ sub validate_configuration {
         push @errors, "${prefix}RateCutoff must be below ${prefix}RateCeiling"
             if defined $cut and defined $ceil and $cut >= $ceil;
     }
+    # The supersedes limits have their own defaults, so a lowered ceiling
+    # alone must not make the whole configuration fail: warn instead.
     for my $key (qw(supersedes_max_faq supersedes_max_unmoderated
             supersedes_max_moderated supersedes_max_all_moderated
             supersedes_max_unknown_active)) {
-        push @errors, "$key must be below supersedes_ceiling"
+        slog('W', "$key ($config{$key}) is not below supersedes_ceiling"
+            . " ($config{supersedes_ceiling}); that limit never fires")
             if defined $config{$key} and defined $config{supersedes_ceiling}
+                and $config{$key} =~ /\A\d+\z/
+                and $config{supersedes_ceiling} =~ /\A\d+\z/
                 and $config{$key} >= $config{supersedes_ceiling};
     }
 
@@ -2653,9 +2658,19 @@ sub mime_binary_type {
         }
         last unless is_image_extension($state{file_extension});
     }
-    return $part_type if defined $part_type;
+    return $part_type
+        if defined $part_type and not is_image_extension($state{file_extension});
 
-    # Some broken posters omit Content-Type on an attachment part.
+    # Some broken posters omit Content-Type on an attachment part.  In an
+    # image group such parts must be images too, so the scan goes on while
+    # every binary part found so far has an image extension.
+    my $image_only = sub {
+        my ($hit) = @_;
+        return 0 unless $hit;
+        return 1 unless is_image_extension($state{file_extension});
+        $part_type = $hit unless defined $part_type;
+        return 0;
+    };
     if ($scan =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b/i) {
         my $fallback_attachment = sub {
             my ($text) = @_;
@@ -2663,6 +2678,7 @@ sub mime_binary_type {
                 and $text =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b([^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)/i;
             my $cd_tail = $1;
             return 0 unless $text =~ /(?:\A|\r?\n)Content-Transfer-Encoding:[ \t]*(?:\r?\n[ \t]+)*(?:base64|binary)[ \t]*\r?(?:\n|\z)/i;
+            delete $state{file_extension};
             if ($cd_tail =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^";\s]+))/i) {
                 set_binary_extension(defined $1 ? $1 : $2);
             }
@@ -2672,12 +2688,14 @@ sub mime_binary_type {
             my ($hdr_block) = @_;
             return 0 unless defined $hdr_block;
             $hdr_block =~ s/\r?\n[ \t]+/ /g;
+            # Parts with a media Content-Type were classified above.
             if ($hdr_block =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i) {
-                return 0 if $1 =~ m{^(?:text|message|multipart)/}i;
+                return 0 if $1 =~ m{^(?:text|message|multipart|application|audio|video|image|model|font)/}i;
             }
             return 0 unless $hdr_block =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*attachment\b([^\r\n]*)/i;
             my $cd_tail = $1;
             return 0 unless $hdr_block =~ /(?:\A|\r?\n)Content-Transfer-Encoding:[ \t]*(?:base64|binary)[ \t]*\r?(?:\n|\z)/i;
+            delete $state{file_extension};
             if ($cd_tail =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^";\s]+))/i) {
                 set_binary_extension(defined $1 ? $1 : $2);
             }
@@ -2702,11 +2720,11 @@ sub mime_binary_type {
                 if ($unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i
                     and $1 =~ m{^multipart/}i) {
                     my $nested = $fallback_attachment->($part_body);
-                    return $nested if $nested;
+                    return $nested if $image_only->($nested);
                     next;
                 }
                 my $hit = $part_is_attachment->($unfolded);
-                return $hit if $hit;
+                return $hit if $image_only->($hit);
             }
             # When binary_scan_body() omitted the middle of a large body, an
             # attachment's delimiter can lie in the gap while its headers lie
@@ -2721,17 +2739,17 @@ sub mime_binary_type {
                     and $before_delim =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b/i) {
                     for my $block (split /\r?\n\r?\n/, $before_delim) {
                         my $hit = $part_is_attachment->($block);
-                        return $hit if $hit;
+                        return $hit if $image_only->($hit);
                     }
                 }
             }
         } else {
             my $hit = $fallback_attachment->($scan);
-            return $hit if $hit;
+            return $hit if $image_only->($hit);
         }
     }
 
-    return 0;
+    return defined $part_type ? $part_type : 0;
 }
 
 # Map is_binary() classification labels to stable binary.* rule names.
