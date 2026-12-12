@@ -4631,10 +4631,11 @@ sub saveart {
         print LOCAL "$_: $hdr{$_}\n";
     };
 
+    # A blank line ends the headers, as in an mbox message.
     if ($format == 1) {     # Format 1 - Full message payload.
-        print LOCAL "$hdr{__BODY__}\n";
+        print LOCAL "\n$hdr{__BODY__}\n";
     } elsif ($format == 0) {     # Format 0 - Cropped payload
-        print LOCAL substr($hdr{__BODY__}, 0, 3000) . "\n\n";
+        print LOCAL "\n" . substr($hdr{__BODY__}, 0, 3000) . "\n\n";
     } else {    # Undefined format, give up (just headers logged)
         print LOCAL "\n";
     };

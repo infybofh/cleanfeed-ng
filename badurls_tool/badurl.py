@@ -163,8 +163,9 @@ def File2List(filename):
     if IsFile(filename):
         readlist = open(filename, 'r', encoding='utf-8', errors='replace')
         for line in readlist:
-            if not line.startswith('#') and len(line) > 1:
-                items.append(line.rstrip())
+            line = line.rstrip()
+            if line and not line.startswith('#'):
+                items.append(line)
         readlist.close()
     return items
 
@@ -230,15 +231,13 @@ def ScanFiles(files, cutoff):
                 print("File too small to hash, ignoring.")
                 continue
 
+            # Hash the first hashlength bytes, the unit of the size check.
+            # The hash is later used to decide if the logfile has rotated.
+            with open(filename, 'rb') as head:
+                hash = hashlib.sha1(head.read(config.hashlength)).hexdigest()
+
             # Open the logfile
             file = open(filename, 'r', encoding='utf-8', errors='replace')
-
-            # Now the file is open, we generate a hash of its first 500 bytes.
-            # The hash is later used to decide if the logfile has rotated.
-            fingerprint = file.read(config.hashlength)
-            # Reset marker to beginning of file.
-            file.seek(0)
-            hash = hashlib.sha1(fingerprint.encode('utf-8', errors='surrogateescape')).hexdigest()
             timestamp = HasRotated(filename, hash)
             cursor.execute(
                 "SELECT first_line, last_line FROM scan_position WHERE logfile = ? AND hash = ?",
@@ -338,8 +337,11 @@ def ProcessLogfiles():
     for hit in include:
         if hit.startswith('/') and hit.endswith('/'):
             hit = hit[1:-1]
-        elif config.regex_safe:
-            hit = RegexSafe(hit)
+        else:
+            # cleanfeed matches the scheme itself before the listed text.
+            hit = re.sub(r'^https?://', '', hit, flags=re.I)
+            if config.regex_safe:
+                hit = RegexSafe(hit)
         # Cleanfeed reads one whole regex per line: notes go above it.
         badurl.write("# Manually included\n%s\n" % (hit,))
         print("%-40s Manually included" % (hit,))

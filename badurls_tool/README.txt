@@ -22,7 +22,9 @@ CONFIGURATION
 Edit `config.py` before use. Verify at least:
 
 - `dbfile`: SQLite database path;
-- `regex`: expression whose first capture group is counted;
+- `regex`: expression whose first capture group is counted. The default
+  counts http://, https:// and www. URLs. Only the first match on a
+  line counts: a line with several URLs adds one count;
 - `threshold`: count required for automatic output;
 - `minimum_hits`: minimum count retained in the database;
 - `expire_hours`: age after which old database data expires;

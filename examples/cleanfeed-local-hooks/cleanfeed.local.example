@@ -156,15 +156,15 @@ sub local_filter_reject {
 
     # Concrete diagnostic buckets make later archive review easier.
     saveart('reject.emp-md5', $verbose_reason)
-        if ($verbose_reason // '') =~ /^EMP\s*\(md5/i;
+        if ($short_reason // '') =~ /^EMP\s*\(md5/i;
     saveart('reject.emp-phn', $verbose_reason)
-        if ($verbose_reason // '') =~ /^EMP\s*\(phn/i;
+        if ($short_reason // '') =~ /^EMP\s*\(phn/i;
     saveart('reject.emp-phr', $verbose_reason)
-        if ($verbose_reason // '') =~ /^EMP\s*\(phr/i;
+        if ($short_reason // '') =~ /^EMP\s*\(phr/i;
     saveart('reject.emp-phl', $verbose_reason)
-        if ($verbose_reason // '') =~ /^EMP\s*\(phl/i;
+        if ($short_reason // '') =~ /^EMP\s*\(phl/i;
     saveart('reject.emp-fsl', $verbose_reason)
-        if ($verbose_reason // '') =~ /^EMP\s*\(fsl/i;
+        if ($short_reason // '') =~ /^EMP\s*\(fsl/i;
     saveart('reject.bad-host', $verbose_reason)
         if ($verbose_reason // '') =~ /^Bad\s+host/i;
     saveart('reject.uuencode', $verbose_reason)

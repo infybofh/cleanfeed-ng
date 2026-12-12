@@ -2,6 +2,30 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `cleanfeed-admin.pl --check-config` reported a list it could not open
+  as 0 rules and passed; it is now an error. It also warns about a regex
+  list of more than 5000 alternatives, which cleanfeed ignores at the
+  default `external_regex_max_count`.
+- The example `local_filter_reject` in
+  `examples/cleanfeed-local-hooks/cleanfeed.local.example` never saved
+  EMP rejects to their `reject.emp-*` files: it looked for the short EMP
+  label in the verbose reason.
+- Articles saved to the debug batch directory had no blank line between
+  headers and body, so `badurl.py` read the first body paragraph as
+  headers and missed its URLs.
+- `badurl.py` took a short log with multibyte text for a rotated one
+  when it grew and counted its URLs again; the log fingerprint now
+  covers bytes, as the size check does.
+- A list row of only blanks in a `badurl.py` list matched every host, so
+  in `exclude_list` it suppressed every automatic rule.
+- A full URL (`https://host/path`) in `badurl.py`'s `include_list` never
+  matched in cleanfeed; the scheme is now left out of the written rule.
+- The default `badurl.py` expression did not count https:// URLs.
+
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
 2026.12.5-gw plus the fixes from the Astra 6.3 review below. See
