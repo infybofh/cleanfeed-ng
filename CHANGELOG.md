@@ -4,6 +4,9 @@ All notable changes to cleanfeed-ng are documented here.
 
 ## Unreleased
 
+Fixes from a review of 2026.12.7-gw by Muse Ember 1.1, sent in by an
+anonymous submitter.
+
 ### Fixed
 
 - The EMP dump was created with the process umask (usually 0644) and
