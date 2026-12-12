@@ -2,6 +2,21 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Treat MIME part headers in the body only as parts of a multipart or
+  message article: a plain text post quoting `Content-Type:
+  application/json` (a pasted HTTP response) is no longer a binary.
+- Allow images in image groups only when every binary part is an image:
+  a photo followed by a zip or by a nameless attachment is now rejected
+  like the same parts in the other order.
+- Read a folded part `Content-Type` in the multipart HTML checks, so
+  folding no longer reverses the HTML decision.
+- Reject an HTML attachment only when the file name ends in `.htm` or
+  `.html`: `index.html.patch` is accepted.
+
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
 2026.12.5-gw plus the fixes from the Astra 6.3 review below. See

@@ -11,6 +11,23 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased
+
+- MIME part headers in the body count only when the article's own
+  `Content-Type` is `multipart/*` or `message/*`. A `text/plain` post,
+  or one without `Content-Type`, that quotes lines such as
+  `Content-Type: application/json` is no longer rejected as
+  `CF-BINARY-MIME`.
+- In `image_allowed` groups every binary MIME part must have an image
+  file name: a photo together with a zip, or with an attachment without
+  a file name, is now rejected as `CF-BINARY-MIME` whatever the order of
+  the parts.
+- The multipart HTML checks (`CF-HTML-MULTIPART`,
+  `CF-HTML-MULTIPART-NO-PLAIN`) now also read a part `Content-Type`
+  folded onto the next line.
+- `CF-HTML-ATTACHMENT` now needs the file name to end in `.htm` or
+  `.html`; names such as `index.html.patch` are accepted.
+
 ## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`
