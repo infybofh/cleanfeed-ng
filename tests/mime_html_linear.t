@@ -80,6 +80,15 @@ my $elapsed = Time::HiRes::time() - $t0;
 unlike($res, qr/HTML file attachment/, '.htm on a later line is not an HTML attachment');
 ok($elapsed < 2, sprintf('non-matching long line is checked in under 2 seconds (%.2fs)', $elapsed));
 
+# A long run of blanks after ".html" that does not end the name.
+%hdr = mime_article('<mh-blanks@example.invalid>',
+    "--b\nContent-Disposition: attachment; filename=x.html" . (' ' x 60000) . "x\n\n--b--\n");
+$t0 = Time::HiRes::time();
+$res = filter_art();
+$elapsed = Time::HiRes::time() - $t0;
+unlike($res, qr/HTML file attachment/, '.html followed by blanks and more text is not an HTML attachment');
+ok($elapsed < 2, sprintf('blanks after .html are checked in under 2 seconds (%.2fs)', $elapsed));
+
 %hdr = mime_article('<mh-hit@example.invalid>',
     "--b\nContent-Type: text/plain\n\nhi\n--b\nContent-Type: text/html\n"
     . "Content-Disposition: attachment; filename=\"page.html\"\n\n<p>hi</p>\n--b--\n");

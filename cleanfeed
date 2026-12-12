@@ -1745,9 +1745,10 @@ sub filter_art {
                 # The atomic group fixes the first "filename"/"file:" on a
                 # line, so a long line cannot backtrack quadratically; a
                 # ".htm" after any later one also follows the first one.
-                # The ".htm" must end the name (index.html.patch is no HTML).
-                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?filename)[^\n]*\.html?["']?[\t ]*(?:;|\r?$)/im
-                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?file:)[^\n]*\.html?["']?[\t ]*(?:;|\r?$)/im);
+                # The ".htm" must end the name (index.html.patch is no HTML);
+                # a trailing space or dot is dropped when the file is saved.
+                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?filename)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
+                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?file:)[^\n]*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im);
 
             # Only one of the following two subsections can be applied,
             # depending on the state of config{block_html_multipart}.  If it's
