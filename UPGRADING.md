@@ -11,7 +11,7 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
-## Unreleased
+## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`
   (such as `alt.binaries.pictures.misc`) no longer counts twice toward

@@ -2,7 +2,12 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
-## Unreleased
+## 2026.12.6-gw - go-while/cleanfeed-ng fork release
+
+2026.12.5-gw plus the fixes from the Astra 6.3 review below. See
+`RELEASE-NOTES-2026.12.6-gw.md` and `UPGRADING.md`.
+
+### Fixed
 
 - Check image permission once per destination and honor `bad_bin` for
   images: an image crossposted to a group matching `bad_bin` (by default

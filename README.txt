@@ -1,9 +1,9 @@
 cleanfeed-ng
 ============
 
-Current release: 2026.12.5-gw (go-while/cleanfeed-ng fork; upstream 2026.10.1
+Current release: 2026.12.6-gw (go-while/cleanfeed-ng fork; upstream 2026.10.1
 plus the fixes in RELEASE-NOTES-2026.12.2-gw.md to
-RELEASE-NOTES-2026.12.5-gw.md; see UPGRADING.md before upgrading)
+RELEASE-NOTES-2026.12.6-gw.md; see UPGRADING.md before upgrading)
 Minimum Perl: 5.26
 
 cleanfeed-ng is a maintained continuation of Cleanfeed for INN transit filtering.
@@ -173,7 +173,7 @@ the news.err facility as an early-startup fallback. Example:
 A successful load reports the actual embedded interpreter in the one-time
 runtime banner:
 
-  filter: cleanfeed-ng runtime version=2026.12.5-gw perl=v5.38.2 \
+  filter: cleanfeed-ng runtime version=2026.12.6-gw perl=v5.38.2 \
   initialization=ok ...
 
 Check /var/log/news/news.err, the journal and the system log after any failed
@@ -579,9 +579,9 @@ The fingerprint covers the release identifier and the names, lengths and
 contents of loaded cleanfeed.local and list files, including comments.
 A list refresh leaves pending cleanfeed.local edits out. If a replacement
 regex list (trusted_*, bad_from, bad_subject, bad_body, bad_url*) fails
-validation, the previous rules and their digest stay in use; a token list
-(bad_paths, bad_cancel_paths, bad_adult_paths, bad_hosts*) that cannot be
-read is loaded empty and left out of the fingerprint.
+validation, the previous rules and their digest stay in use. A list
+(regex or token: bad_paths, bad_cancel_paths, bad_adult_paths, bad_hosts*)
+that cannot be read is loaded empty and left out of the fingerprint.
 Compare fingerprints only across installations using the same format.
 
 Standalone administration tool:

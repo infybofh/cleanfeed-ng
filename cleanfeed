@@ -96,7 +96,7 @@ $MODE ||= 'inn';
 # sequential release number in that calendar month. Optional development
 # suffixes (-alN, -beN, -rcN) may be used before a stable release.
 # A -gw suffix marks a release of the go-while/cleanfeed-ng fork.
-$cleanfeed_ng_version = '2026.12.5-gw';
+$cleanfeed_ng_version = '2026.12.6-gw';
 # Backward-compatible internal alias used by metrics and fingerprints.
 $cleanfeed_maintenance_version = $cleanfeed_ng_version;
 
