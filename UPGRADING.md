@@ -24,6 +24,23 @@ version, and run `cleanfeed-admin.pl --check-config`.
   after its permissions are repaired, without a forced reload; until then
   the poll retries it and logs `Cannot open` each `bad_reload_interval`.
 
+- Configuration validation now rejects an EMP `*RateCutoff` equal to its
+  `*RateCeiling`, and a `supersedes_max_*` value equal to or above
+  `supersedes_ceiling`. Such a limit never fired, because counts stop at
+  the ceiling; lower the limit or raise the ceiling to make it work.
+- With `phr_aggressive => 1` and `flood_groups` set, articles without a
+  posting host whose Path ends in a bare `.POSTED` marker are no longer
+  counted by PHR; before, all such articles in a flood group shared one
+  counter and were rejected as `CF-EMP-PHR` together.
+- With `block_late_cancels => 1`, a cancel for a rejected Message-ID older
+  than `MIDmaxlife` is now accepted at offer time even before the next
+  history trim.
+- With `emp_dump_file` set, a restored dump is aged by the time since it
+  was saved, so fewer rejects follow a restart after a long downtime. The
+  dump is now written through `<emp_dump_file>.tmp` in the same directory
+  and renamed over the old file: the news user needs write access to that
+  directory, and a symlink or file mode set on the dump file is replaced.
+
 ## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`

@@ -21,6 +21,25 @@ All notable changes to cleanfeed-ng are documented here.
   `tests/code_quality.t` matched nothing, the e2e runs could report a
   cached pass after the filter changed (now `go test -count=1`), and an
   empty or wrong `INN_E2E_SYSLOG` file skipped the syslog checks.
+- With `phr_aggressive`, articles without a posting host whose Path ends
+  in a bare `.POSTED` marker no longer share one PHR counter across
+  unrelated injectors.
+- With `block_late_cancels`, a cancel offered for a rejected Message-ID
+  past `MIDmaxlife` is no longer refused while the next history trim is
+  still pending.
+- Configuration validation now reports an EMP rate cutoff equal to its
+  ceiling, and a `supersedes_max_*` limit at or above
+  `supersedes_ceiling`; counts stop at the ceiling, so such a limit never
+  fired.
+- A restored EMP dump (`emp_dump_file`) now applies the decay due for the
+  time since it was saved, so old counts no longer cause rejects on the
+  next matching article.
+- The EMP dump is written to a temporary file and renamed into place only
+  after a complete write; a failed write keeps the previous dump and is
+  logged as an error, and a dump that cannot be parsed is reported
+  instead of being restored silently. When the save at an INN throttle
+  fails, the resume keeps the live history instead of restoring the older
+  dump.
 
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
