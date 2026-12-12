@@ -33,7 +33,9 @@ version, and run `cleanfeed-admin.pl --check-config`.
 - Status snapshots are written before the current article is counted: the
   first snapshot after a load or reload shows the counts before that
   article, and `articles` no longer runs one ahead of `accepted` plus
-  `rejected`.
+  `rejected`. A snapshot is written when the next article arrives, so on
+  an idle feed the status files leave out the last articles until traffic
+  resumes.
 
 ## 2026.12.6-gw
 
