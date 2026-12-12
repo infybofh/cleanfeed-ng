@@ -2,6 +2,15 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Tests
+
+- Let tests fail where they could not: the `study()` check in
+  `tests/code_quality.t` matched nothing, the e2e runs could report a
+  cached pass after the filter changed (now `go test -count=1`), and an
+  empty or wrong `INN_E2E_SYSLOG` file skipped the syslog checks.
+
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
 2026.12.5-gw plus the fixes from the Astra 6.3 review below. See

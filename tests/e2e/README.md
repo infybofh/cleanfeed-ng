@@ -30,7 +30,7 @@ invoking `makedbz` and `innd`.
 
 ```sh
 cd tests/e2e
-CLEANFEED_E2E_EXPECT=base go test -v -timeout 10m ./...
+CLEANFEED_E2E_EXPECT=base go test -count=1 -v -timeout 10m ./...
 ```
 
 Or to verify a specific fix branch against its own filter file:

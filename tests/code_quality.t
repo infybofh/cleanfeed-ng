@@ -29,7 +29,12 @@ like($source, qr/binary_byte_profile_scope\s*=>\s*['"]policy['"]/,
     'safe policy scope is the built-in byte-profile default');
 like($source, qr/sub\s+binary_byte_profile_in_scope\s*\{/,
     'byte-profile scope decision has a dedicated documented helper');
-unlike($source, qr/study\s+\$hdr\{__BODY__\}/,
+my $study_call = qr/\bstudy\s+\$hdr\{__BODY__\}/;
+like("    study \$hdr{__BODY__};\n", $study_call,
+    'study() check matches a study() call');
+unlike("    restudy \$hdr{__BODY__};\n", $study_call,
+    'study() check needs a word boundary before study');
+unlike($source, $study_call,
     'obsolete study() call is absent from the article hot path');
 like($source, qr/sub\s+group_classification\s*\{/,
     'bounded newsgroup classification cache helper exists');

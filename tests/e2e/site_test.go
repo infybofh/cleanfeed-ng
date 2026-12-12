@@ -697,7 +697,14 @@ func (s *Site) AssertFilterHealthy(tb testing.TB) {
 		syslogOK    bool
 		missing     []expectedLog
 	)
+	if s.syslogFile != "" && s.syslogErr != nil {
+		tb.Errorf("%s=%s cannot be read: %v", EnvSyslog, s.syslogFile, s.syslogErr)
+	}
 	syslogConfigured := s.syslogFile != "" && s.syslogErr == nil
+	if syslogConfigured {
+		// A configured file that never yields innd records (empty or wrong) fails below.
+		missing = missingSyslog(nil)
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if lines, ok := s.trySyslog(); ok {
@@ -714,7 +721,7 @@ func (s *Site) AssertFilterHealthy(tb testing.TB) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if syslogOK {
+	if syslogOK || syslogConfigured {
 		for _, l := range syslogLines {
 			for _, marker := range fatalMarkers {
 				if strings.Contains(l, marker) {
