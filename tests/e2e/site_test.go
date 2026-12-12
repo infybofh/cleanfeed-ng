@@ -697,6 +697,9 @@ func (s *Site) AssertFilterHealthy(tb testing.TB) {
 		syslogOK    bool
 		missing     []expectedLog
 	)
+	if s.syslogFile != "" && s.syslogErr != nil {
+		tb.Errorf("%s=%s cannot be read: %v", EnvSyslog, s.syslogFile, s.syslogErr)
+	}
 	syslogConfigured := s.syslogFile != "" && s.syslogErr == nil
 	if syslogConfigured {
 		// A configured file that never yields innd records (empty or wrong) fails below.
