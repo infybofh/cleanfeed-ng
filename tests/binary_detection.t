@@ -625,6 +625,28 @@ is(classify(content_type => 'text/plain', content_disposition => 'attachment; fi
     like($filter->('rec.photo.pictures', $mixed, "$text$jpg$noname--m--\n"),
         qr/^\[CF-BINARY-MIME\] Binary: misplaced binary/,
         'photo then an attachment without a filename is rejected in an image group');
+
+    # Attachment parts without a Content-Type count too.
+    my $typeless_zip = "--m\nContent-Disposition: attachment; filename=\"x.zip\"\n"
+        . "Content-Transfer-Encoding: base64\n\nUEsDBBQA\n";
+    my $typeless_noname = "--m\nContent-Disposition: attachment\n"
+        . "Content-Transfer-Encoding: base64\n\nUEsDBBQA\n";
+    my $typeless_jpg = "--m\nContent-Disposition: attachment; filename=\"c.jpg\"\n"
+        . "Content-Transfer-Encoding: base64\n\n/9j/4AAQ\n";
+    my $jpg_att = "--m\nContent-Type: image/jpeg; name=\"d.jpg\"\n"
+        . "Content-Disposition: attachment\nContent-Transfer-Encoding: base64\n\n/9j/4AAQ\n";
+    for my $case (["$text$jpg$typeless_zip", 'photo then a zip without Content-Type'],
+                  ["$text$typeless_zip$jpg", 'a zip without Content-Type then photo'],
+                  ["$text$jpg$typeless_noname", 'photo then a nameless attachment without Content-Type'],
+                  ["$text$typeless_jpg$typeless_zip", 'two attachments without Content-Type, jpg then zip'],
+                  ["$text$typeless_zip$typeless_jpg", 'two attachments without Content-Type, zip then jpg']) {
+        like($filter->('rec.photo.pictures', $mixed, "$case->[0]--m--\n"),
+            qr/^\[CF-BINARY-/, "$case->[1] is rejected in an image group");
+    }
+    is($filter->('rec.photo.pictures', $mixed, "$text$jpg$typeless_jpg--m--\n"), '',
+        'photo and a jpg attachment without Content-Type are accepted in an image group');
+    is($filter->('rec.photo.pictures', $mixed, "$text$jpg_att$jpg--m--\n"), '',
+        'photos named only in Content-Type with a bare attachment disposition are accepted');
 }
 
 done_testing();

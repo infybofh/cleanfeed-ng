@@ -48,8 +48,12 @@ for my $case ([4, 1, 'below'], [5, 0, 'equal to'], [6, 0, 'above']) {
             supersedes_max_unmoderated supersedes_max_moderated
             supersedes_max_all_moderated supersedes_max_unknown_active);
         $config{$key} = $cut;
-        is(validate_configuration() ? 1 : 0, $ok,
-            "$key $what supersedes_ceiling");
+        my @logged;
+        no warnings 'redefine';
+        local *INN::syslog = sub { push @logged, "@_"; return 1 };
+        ok(validate_configuration(), "$key $what supersedes_ceiling still validates");
+        is((grep { /^W .*\Q$key\E.*never/ } @logged) ? 0 : 1, $ok,
+            "$key $what supersedes_ceiling: warning only when it cannot fire");
     }
 }
 

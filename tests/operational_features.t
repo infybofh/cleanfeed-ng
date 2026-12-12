@@ -1210,7 +1210,8 @@ SKIP: {
             . "text_header = '# test output'\n",
         logfile_list => '', exclude_list => '',
         include_list => "manual-tool.example\nhttps://full-url.example/offer\n"
-            . "www.www-only.example\nhttp://www.\n",
+            . "www.www-only.example\nhttp://www.\n"
+            . "https://query.example/offer?id=1&x=(a)+[b]\n",
     );
     for my $name (keys %files) {
         open my $fh, '>', "$dir/$name" or die "$name: $!";
@@ -1228,7 +1229,8 @@ SKIP: {
     local $main::config_dir = $dir;
     my $re = '';
     read_regex('bad_url_central', \$re);
-    is($re, 'manual\-tool\.example|full\-url\.example/offer|www\-only\.example|spam\-tool\.example',
+    is($re, 'manual\-tool\.example|full\-url\.example/offer|www\-only\.example|'
+        . 'query\.example/offer\?id=1&x=\(a\)\+\[b\]|spam\-tool\.example',
         'badurl.py writes each expression alone on its line');
     like('see http://spam-tool.example/offer', qr/$HTTP\S*($re)/i,
         'generated bad_url_central matches the counted URL');
@@ -1237,6 +1239,8 @@ SKIP: {
         'a full URL in include_list matches that URL');
     like('see www.www-only.example/x', qr/$HTTP\S*($re)/i,
         'a www. entry in include_list matches a bare www. URL');
+    like('see https://query.example/offer?id=1&x=(a)+[b]', qr/$HTTP\S*($re)/i,
+        'a full URL with regex characters in include_list matches that URL');
 }
 
 # The local hook example returns a reason; filter_art() rejects it once.

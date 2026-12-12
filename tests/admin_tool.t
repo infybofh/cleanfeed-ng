@@ -52,6 +52,20 @@ sub check_config {
     unlike($out, qr/bad_subject has \d+ alternatives/, '5000 alternatives are not reported');
 }
 
+# The checker counts alternatives as cleanfeed's loader does: a rule ending
+# in a literal \| keeps its separator, and legacy pipes at a line's ends are
+# not rules.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    write_file("$dir/bad_subject", "^Newsletter\\|\n" . join('', map { "^s$_\$\n" } 1 .. 4999));
+    write_file("$dir/bad_from", join('', map { "|^f$_\$|\n" } 1 .. 5000));
+    my $out = check_config($dir);
+    like($out, qr/^  bad_subject has 5001 alternatives;/m,
+        'a rule ending in a literal pipe is counted with its separator');
+    unlike($out, qr/bad_from has \d+ alternatives/,
+        'pipes at the ends of lines are not counted as alternatives');
+}
+
 {
     my $dir = tempdir(CLEANUP => 1);
     write_file("$dir/bad_hosts", "reader1.example.net\n^reader[0-9]+\\.example\\.net\$\n");
