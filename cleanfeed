@@ -4204,9 +4204,11 @@ sub filter_messageid {
 sub filter_mode {
     if ($config{do_emp_dump}) {
         if ($mode{NewMode} eq 'throttled') {
-            dump_emp();
+            # A failed save keeps the live history: do not replace it with
+            # the older dump on resume.
+            $Emp_Throttle_Saved = dump_emp();
         } elsif ($mode{NewMode} eq 'running') {
-            restore_emp() if $mode{Mode} eq 'throttled';
+            restore_emp() if $mode{Mode} eq 'throttled' and $Emp_Throttle_Saved;
         }
     }
 
@@ -4689,10 +4691,11 @@ sub dump_emp {
     if (not $ok) {
         slog('E', "EMP database could not be dumped: $!");
         unlink $tmp;
-        return;
+        return 0;
     }
 
     slog('N', 'Saved EMP database.');
+    return 1;
 }
 
 sub restore_emp {

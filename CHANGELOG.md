@@ -22,7 +22,9 @@ All notable changes to cleanfeed-ng are documented here.
 - The EMP dump is written to a temporary file and renamed into place only
   after a complete write; a failed write keeps the previous dump and is
   logged as an error, and a dump that cannot be parsed is reported
-  instead of being restored silently.
+  instead of being restored silently. When the save at an INN throttle
+  fails, the resume keeps the live history instead of restoring the older
+  dump.
 
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
