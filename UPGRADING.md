@@ -41,6 +41,30 @@ version, and run `cleanfeed-admin.pl --check-config`.
   and renamed over the old file: the news user needs write access to that
   directory, and a symlink or file mode set on the dump file is replaced.
 
+- The `peer_*` and `hierarchy_*` counters (status file and HTML report) now
+  count each article once, at its accept or reject. Audit, quarantine and
+  trusted-bypass events count only in `reject_rule_*`, so the peer and
+  hierarchy totals drop where such events occur.
+- With `metrics_enabled => 0`, audit events no longer fill the rule, peer
+  and hierarchy tables shown in the HTML report.
+- A peer or hierarchy policy with `mode => 'off'` now also skips the
+  byte-profile check in its default `policy` scope, even when the policy
+  inherits `allow_binary => 0`.
+- The byte-profile threshold compares the exact share: a body just above
+  `binary_nonprintable_ratio_percent` (10.5% against 10) is now a finding,
+  and a reject with `binary_byte_profile_mode => 'reject'`.
+- yEnc `part=0` without `total=` is now an `invalid_part_number` finding,
+  and a reject with `malformed_encoding_mode => 'reject'`.
+- The metrics CSV gets a row every `metrics_csv_interval` (default 300
+  seconds) during traffic; before, rows followed `stats_interval` (default
+  3600). Expect about twelve times as many rows with the defaults.
+- Status snapshots are written before the current article is counted: the
+  first snapshot after a load or reload shows the counts before that
+  article, and `articles` no longer runs one ahead of `accepted` plus
+  `rejected`. A snapshot is written when the next article arrives, so on
+  an idle feed the status files leave out the last articles until traffic
+  resumes.
+
 ## 2026.12.6-gw
 
 - Images: a group that matches both `bin_allowed` and `image_allowed`

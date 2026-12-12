@@ -341,7 +341,8 @@ sub get_config {
     policy_max_hierarchy_counters => 500,
 
     # Lightweight operational metrics.  Counters remain bounded and output is
-    # written only at the statistics interval, never for every article.
+    # written only at its interval (stats_interval, metrics_csv_interval),
+    # never for every article.
     metrics_enabled => 1,
         # Master switch for counters and all metrics outputs.
     metrics_status_file => '/var/log/news/cleanfeed.status',
@@ -1315,8 +1316,8 @@ sub log_runtime_banner {
     # article hot path.  Any permission problem is logged once per load/reload.
     prepare_configured_output_paths();
 
-    # Publish a fresh snapshot immediately after the first successful article
-    # following load/reload.  This makes the generated files describe the
+    # Publish a fresh snapshot when the first article after load/reload arrives,
+    # before it is counted.  This makes the generated files describe the
     # running version/configuration immediately instead of waiting for the
     # periodic statistics interval.  Force one CSV row as an explicit runtime
     # boundary, but suppress the normal periodic syslog status line.
@@ -1358,11 +1359,17 @@ sub filter_art {
     # uppercase         Int:    Number of uppercase letters in the post [A-Z]
     # symbols           Int:    Number of symbols [!"#$%&'()*+,-:;=?@{|}~]
 
-    $status{articles}++;
-    $timer{articles}++ if $config{timer_info};
-
     ensure_mid_history() if not $MIDhistory;
     log_runtime_banner() if not $Runtime_Banner_Logged;
+
+    # Publish snapshots before this article is counted, so that they never
+    # count an article whose verdict is still open.  This runs for every
+    # article, also for a feed rejected entirely by the guards or policy.
+    writestats() if $now - $Last_Stats >= $config{stats_interval};
+    write_metrics_csv($now);
+
+    $status{articles}++;
+    $timer{articles}++ if $config{timer_info};
 
     # count the lines in the article - late-model INN does this for us.
     if (defined $hdr{__LINES__}) {
@@ -1450,13 +1457,12 @@ sub filter_art {
             if $config{policy_log_accepts};
         $timer{accepted}++ if $config{timer_info};
         trimhashes() if $now - $Last_Trim >= $config{trim_interval};
-        writestats() if $now - $Last_Stats >= $config{stats_interval};
         return '';
     }
 
     # Even a feed rejected entirely by the guards or policy needs maintenance.
+    # The status files are written at the top of filter_art().
     trimhashes() if $now - $Last_Trim >= $config{trim_interval};
-    writestats() if $now - $Last_Stats >= $config{stats_interval};
 
     my $guard_result = apply_lightweight_guards();
     return $guard_result if defined $guard_result and $guard_result ne '';
@@ -1972,7 +1978,7 @@ sub filter_art {
                         and $Suphistory->add2($source, $max)) {
                     if ($config{supersedes_mode} eq 'audit') {
                         $status{audited}++;
-                        policy_count('supersedes', $state{peer}, $groups[0]);
+                        policy_count('supersedes');
                         policy_log_event('audit', 'supersedes',
                             "Excessive Supersedes ($state{posting_host})");
                     } else {
@@ -2990,7 +2996,7 @@ sub apply_phn_filter {
 
     if ($strength eq 'weak' and not $config{phn_aggressive}) {
         $status{audited}++;
-        policy_count('emp.phn', $state{peer}, $groups[0])
+        policy_count('emp.phn')
             if $config{metrics_enabled};
         policy_log_event('audit', 'emp.phn',
             'EMP shared-injector/newsgroups threshold exceeded')
@@ -3036,7 +3042,7 @@ sub reject {
         # uuencode check and is_binary() both use binary.uuencode); count
         # and log each rule once per article.
         my $first_bypass = not $state{trusted_bypass_rule}{$rule}++;
-        policy_count('trusted.bypass', $state{peer}, $groups[0])
+        policy_count('trusted.bypass')
             if $config{metrics_enabled} and $first_bypass;
         policy_log_event('bypass', $rule, $verbose_reason)
             if $config{policy_log_matches} and $first_bypass;
@@ -3245,7 +3251,7 @@ sub mode_result {
     # heuristics whose real-world false-positive rate is not yet known.
     if ($mode eq 'audit') {
         $status{audited}++;
-        policy_count($rule, $state{peer}, $groups[0]);
+        policy_count($rule);
         policy_log_event('audit', $rule, $reason);
         return '';
     }
@@ -3325,8 +3331,12 @@ sub encoding_findings {
             push @findings, ['yenc.structure.invalid_part_number',
                 'Multipart =ybegin has a non-numeric part value'];
         }
-        if (exists($yb{total}) && exists($yb{part}) && $yb{total} =~ /^\d+$/
-            && $yb{part} =~ /^\d+$/ && ($yb{part} < 1 || $yb{part} > $yb{total})) {
+        # total= is optional, so check the lower bound without it.
+        if (exists($yb{part}) && $yb{part} =~ /^\d+$/ && $yb{part} < 1) {
+            push @findings, ['yenc.structure.invalid_part_number',
+                "Multipart yEnc part number $yb{part} is below 1"];
+        } elsif (exists($yb{total}) && exists($yb{part}) && $yb{total} =~ /^\d+$/
+            && $yb{part} =~ /^\d+$/ && $yb{part} > $yb{total}) {
             push @findings, ['yenc.structure.invalid_part_number',
                 "Multipart yEnc part number $yb{part} is outside total $yb{total}"];
         }
@@ -3381,6 +3391,8 @@ sub binary_byte_profile_in_scope {
     if ($scope eq 'policy') {
         return 0 unless $config{policy_enabled};
         my $policy = policy_for_article();
+        # A policy resolved to mode off is off for this check too.
+        return 0 if ($policy->{mode} || $config{policy_mode} || 'audit') eq 'off';
         return defined($policy->{allow_binary}) && !$policy->{allow_binary};
     }
 
@@ -3413,7 +3425,8 @@ sub byte_profile_findings {
     my $bad = ($raw =~ tr/\x00-\x08\x0b\x0c\x0e-\x1f\x7f//);
     my $pct = int($bad * 100 / $raw_length);
 
-    return $pct > $config{binary_nonprintable_ratio_percent}
+    # Compare exact counts; $pct is rounded down for the log text only.
+    return $bad * 100 > $config{binary_nonprintable_ratio_percent} * $raw_length
         ? (['binary.byte_profile',
             "Binary byte profile: nonprintable ratio ${pct}%"])
         : ();
@@ -3721,7 +3734,7 @@ sub apply_policy_engine {
         # reject mode.  Logging here as well produced duplicate events and the
         # second event lost the explicit rule, falling back to rule=other.
         next if $mode eq 'reject';
-        policy_count($rule, $state{peer}, $groups[0]);
+        policy_count($rule);
         policy_log_event($mode, $rule, $reason) if $config{policy_log_matches};
     }
     if ($mode eq 'audit') {
@@ -3854,10 +3867,14 @@ sub policy_safe_key {
     return substr($value, 0, 120);
 }
 
+# Called with only a rule, count an event (audit, quarantine, bypass) by rule.
+# The peer and hierarchy tables count each article once, at its verdict.
 sub policy_count {
     my ($rule, $peer, $hierarchy) = @_;
+    return unless $config{metrics_enabled};
     $rule = policy_safe_key($rule);
     $policy_rule_count{$rule}++ if $config{metrics_by_rule};
+    return if @_ == 1;
     if ($config{metrics_by_peer}) {
         my $peer_key = policy_safe_key($peer);
         if (exists $policy_peer_count{$peer_key}
@@ -4174,32 +4191,37 @@ sub write_metrics {
         metric_snapshot_lines($report_now), 'metrics status file', 0640, 0750)
         if $config{metrics_status_file};
 
-    if ($config{metrics_csv_file}
-            && ($force_csv || $report_now - $Last_Metrics_CSV >= $config{metrics_csv_interval})) {
-        my $path = $config{metrics_csv_file};
-        if (prepare_output_file($path, 'metrics CSV file', 0640, 0750)) {
-            my $new = !-e $path || -z $path;
-            my $csv;
-            if (open($csv, '>>', $path)) {
-                print {$csv} "epoch,articles,accepted,rejected,refused,audited,quarantined\n" if $new;
-                print {$csv} join(',', $report_now,
-                    map { $status{$_} || 0 }
-                    qw(articles accepted rejected refused audited quarantined)) . "\n";
-                if (close($csv)) {
-                    $Last_Metrics_CSV = $report_now;
-                } else {
-                    output_path_log_once("csv-close:$path", 'E',
-                        "Cannot close metrics CSV file $path: $!");
-                }
-            } else {
-                output_path_log_once("csv-open:$path", 'E',
-                    "Cannot append metrics CSV file $path: $!");
-            }
-        }
-    }
+    write_metrics_csv($report_now, $force_csv);
     if ($config{metrics_syslog}) {
         slog('N', "metrics articles=" . ($status{articles}||0) . " accepted=" . ($status{accepted}||0) . " rejected=" . ($status{rejected}||0) . " audited=" . ($status{audited}||0) . " quarantined=" . ($status{quarantined}||0));
     }
+}
+
+# Append one CSV row every metrics_csv_interval seconds (or when forced).
+# filter_art() calls this for every article, independent of stats_interval.
+# A failed write is retried at the next interval, not on the next article.
+sub write_metrics_csv {
+    my ($report_now, $force_csv) = @_;
+    return unless $config{metrics_enabled} && $config{metrics_csv_file};
+    return unless $force_csv
+        || $report_now - $Last_Metrics_CSV >= $config{metrics_csv_interval};
+    $Last_Metrics_CSV = $report_now;
+
+    my $path = $config{metrics_csv_file};
+    return if not prepare_output_file($path, 'metrics CSV file', 0640, 0750);
+    my $new = !-e $path || -z $path;
+    my $csv;
+    if (not open($csv, '>>', $path)) {
+        output_path_log_once("csv-open:$path", 'E',
+            "Cannot append metrics CSV file $path: $!");
+        return;
+    }
+    print {$csv} "epoch,articles,accepted,rejected,refused,audited,quarantined\n" if $new;
+    print {$csv} join(',', $report_now,
+        map { $status{$_} || 0 }
+        qw(articles accepted rejected refused audited quarantined)) . "\n";
+    output_path_log_once("csv-close:$path", 'E',
+        "Cannot close metrics CSV file $path: $!") if not close($csv);
 }
 
 ##############################################################################
