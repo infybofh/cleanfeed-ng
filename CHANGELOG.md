@@ -2,6 +2,25 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Skip the policy-scoped byte profile for articles whose peer or hierarchy
+  policy resolves to mode `off`.
+- Compare the byte-profile share exactly: 10.5% control bytes is now above
+  a 10% threshold instead of being truncated to 10%.
+- Report yEnc `part=0` as an invalid part number also when `total=` is
+  absent.
+- Count an audited, quarantined or trusted-bypassed article once in the
+  peer and hierarchy counters; those events count only by rule.
+- Leave all counter tables empty with `metrics_enabled => 0`, also for
+  audit events.
+- Write the metrics CSV row every `metrics_csv_interval` during traffic,
+  not only when the statistics interval is due.
+- Write the status snapshots before the current article is counted, so
+  `articles` no longer runs one ahead of `accepted` plus `rejected`.
+
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
 2026.12.5-gw plus the fixes from the Astra 6.3 review below. See

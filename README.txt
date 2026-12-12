@@ -416,7 +416,9 @@ safe:
 - atomic key=value status snapshot;
 - append-only cumulative CSV history;
 - optional compact syslog line;
-- bounded counters by rule, peer and hierarchy;
+- bounded counters by rule, peer and hierarchy (peer and hierarchy count each
+  article once, at its verdict; audit, quarantine and bypass events count only
+  by rule);
 
 No HTTP listener or exporter process is embedded in cleanfeed-ng.
 
@@ -620,8 +622,9 @@ binary data. For that reason the shipped default is:
   binary_byte_profile_mode  => 'audit'
 
 With scope "policy", the detector runs only when policy_enabled is on and the
-merged global, peer and hierarchy policy has allow_binary => 0. Reject mode then
-rejects only a finding that occurs where binary data is prohibited.
+merged global, peer and hierarchy policy has allow_binary => 0 and a mode other
+than off. Reject mode then rejects only a finding that occurs where binary data
+is prohibited.
 
 The "all" scope is intended only for diagnostics and performance measurement.
 Using "all" together with "reject" on a binary transit feed would reject
