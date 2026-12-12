@@ -26,7 +26,9 @@ version, and run `cleanfeed-admin.pl --check-config`.
   history trim.
 - With `emp_dump_file` set, a restored dump is aged by the time since it
   was saved, so fewer rejects follow a restart after a long downtime. The
-  dump is now written through `<emp_dump_file>.tmp` in the same directory.
+  dump is now written through `<emp_dump_file>.tmp` in the same directory
+  and renamed over the old file: the news user needs write access to that
+  directory, and a symlink or file mode set on the dump file is replaced.
 
 ## 2026.12.6-gw
 

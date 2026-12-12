@@ -21,6 +21,7 @@
 our $Cleanfeed_Bootstrap_OK;
 our $Cleanfeed_Bootstrap_Error;
 our $Cleanfeed_Bootstrap_Error_Logged;
+our $Emp_Throttle_Saved;    # the EMP dump at the last throttle succeeded
 
 BEGIN {
     $Cleanfeed_Bootstrap_OK = 0;
