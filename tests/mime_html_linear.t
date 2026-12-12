@@ -138,6 +138,10 @@ sub attachment_verdict {
 }
 is(attachment_verdict('Content-Disposition: attachment; filename="index.html.patch"'), '',
     'a filename with .html before its last suffix is not an HTML attachment');
+is(attachment_verdict("Content-Disposition: attachment;\n filename=\"index.html.patch\""), '',
+    'a folded filename with .html before its last suffix is not an HTML attachment');
+is(attachment_verdict("Content-Disposition: attachment; filename=\"x.txt\"\nX-Note: see a.html"), '',
+    'a .html on the next header line is not part of the filename');
 is(attachment_verdict('Content-Base: "file:///home/u/index.html.patch"'), '',
     'a Content-Base file reference with .html before its last suffix is not an HTML attachment');
 for my $h ('Content-Disposition: attachment; filename="x.html"',
@@ -146,7 +150,11 @@ for my $h ('Content-Disposition: attachment; filename="x.html"',
            "Content-Disposition: attachment; filename=\"x.html\"\r",
            'Content-Disposition: attachment; filename="x.html "',
            'Content-Disposition: attachment; filename="x.html."',
-           'Content-Base: "file:///home/u/x.html"') {
+           'Content-Base: "file:///home/u/x.html"',
+           "Content-Disposition: attachment;\n filename=\"x.html\"",
+           "Content-Disposition: attachment;\r\n\tfilename=x.htm",
+           "Content-Disposition: attachment; filename=\n \"x.html\"",
+           "Content-Base:\n \"file:///home/u/x.html\"") {
     like(attachment_verdict($h), qr/^\[CF-HTML-ATTACHMENT\]/, "HTML attachment is rejected: $h");
 }
 

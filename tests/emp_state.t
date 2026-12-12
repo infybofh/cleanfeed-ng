@@ -131,6 +131,18 @@ sub logged {
     dump_emp();
     ok(logged('N', qr/Saved EMP database/), 'successful dump is logged');
     ok(!-e "$file.tmp", 'no temporary file is left after a dump');
+    {
+        # The dump holds posting hosts and accounts: readable by owner only.
+        my $old = umask 022;
+        dump_emp();
+        umask $old;
+        is((stat $file)[2] & 07777, 0600, 'the dump is written with mode 0600');
+        # A stale temporary file or symlink is replaced, never followed.
+        symlink("$tmp/victim", "$file.tmp") or die "symlink: $!";
+        dump_emp();
+        ok(!-e "$tmp/victim", 'a symlink at the temporary name is not followed');
+        ok(!-e "$file.tmp", 'the stale temporary name is gone after the dump');
+    }
     $MD5history->{history} = {};
     restore_emp();
     is($MD5history->value('kept'), 3, 'dump and restore round trip');
