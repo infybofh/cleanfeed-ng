@@ -23,8 +23,8 @@ version, and run `cleanfeed-admin.pl --check-config`.
 - Articles saved to the debug batch directory now have a blank line
   between headers and body.
 - `badurls_tool/badurl.py`: the default expression now also counts
-  https:// URLs, so totals rise. A full URL in `include_list` is written
-  without its scheme. A log whose first `hashlength` bytes contain
+  https:// URLs, so totals rise. A full URL or `www.` host in
+  `include_list` is written without its scheme and `www.`. A log whose first `hashlength` bytes contain
   non-ASCII text gets a new fingerprint once: the first scan after the
   upgrade takes it for a rotated log and counts its lines again until the
   old counts expire (`expire_hours`). Logs with only ASCII text there

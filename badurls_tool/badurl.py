@@ -338,8 +338,11 @@ def ProcessLogfiles():
         if hit.startswith('/') and hit.endswith('/'):
             hit = hit[1:-1]
         else:
-            # cleanfeed matches the scheme itself before the listed text.
-            hit = re.sub(r'^https?://', '', hit, flags=re.I)
+            # cleanfeed matches the scheme or www. itself before the
+            # listed text.
+            hit = re.sub(r'^(?:https?://)?(?:www\.)?', '', hit, flags=re.I)
+            if not hit:
+                continue
             if config.regex_safe:
                 hit = RegexSafe(hit)
         # Cleanfeed reads one whole regex per line: notes go above it.

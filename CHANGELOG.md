@@ -22,8 +22,9 @@ All notable changes to cleanfeed-ng are documented here.
   covers bytes, as the size check does.
 - A list row of only blanks in a `badurl.py` list matched every host, so
   in `exclude_list` it suppressed every automatic rule.
-- A full URL (`https://host/path`) in `badurl.py`'s `include_list` never
-  matched in cleanfeed; the scheme is now left out of the written rule.
+- A full URL (`https://host/path`) or a `www.` host in `badurl.py`'s
+  `include_list` never matched in cleanfeed; the scheme and `www.` are now
+  left out of the written rule.
 - The default `badurl.py` expression did not count https:// URLs.
 
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release

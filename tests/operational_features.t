@@ -1109,7 +1109,8 @@ SKIP: {
             . "textfile = '$dir/bad_url_central'\nregex_safe = True\n"
             . "text_header = '# test output'\n",
         logfile_list => '', exclude_list => '',
-        include_list => "manual-tool.example\nhttps://full-url.example/offer\n",
+        include_list => "manual-tool.example\nhttps://full-url.example/offer\n"
+            . "www.www-only.example\nhttp://www.\n",
     );
     for my $name (keys %files) {
         open my $fh, '>', "$dir/$name" or die "$name: $!";
@@ -1127,13 +1128,15 @@ SKIP: {
     local $main::config_dir = $dir;
     my $re = '';
     read_regex('bad_url_central', \$re);
-    is($re, 'manual\-tool\.example|full\-url\.example/offer|spam\-tool\.example',
+    is($re, 'manual\-tool\.example|full\-url\.example/offer|www\-only\.example|spam\-tool\.example',
         'badurl.py writes each expression alone on its line');
     like('see http://spam-tool.example/offer', qr/$HTTP\S*($re)/i,
         'generated bad_url_central matches the counted URL');
     # cleanfeed matches the scheme itself before the listed expression.
     like('see https://full-url.example/offer', qr/$HTTP\S*($re)/i,
         'a full URL in include_list matches that URL');
+    like('see www.www-only.example/x', qr/$HTTP\S*($re)/i,
+        'a www. entry in include_list matches a bare www. URL');
 }
 
 # The local hook example returns a reason; filter_art() rejects it once.
