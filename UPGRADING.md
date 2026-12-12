@@ -11,7 +11,7 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
-## Unreleased
+## 2026.12.7-gw
 
 - A filter reload no longer keeps policy table entries and `local_*`
   hooks that were removed from `cleanfeed.local` (or with
@@ -21,17 +21,20 @@ version, and run `cleanfeed-admin.pl --check-config`.
 - Regex lists: a rule ending in a literal `\|` now matches, and so does
   the rule after it. A list whose first line starts or last line ends
   with an unescaped `|` no longer matches every article.
-- A list that could not be read is now loaded at the next `mtime` poll
-  after its permissions are repaired, without a forced reload; until
+- With `bad_reload_mode` `mtime` (the default) or `both`, a list that
+  could not be read is now loaded at the next poll after its permissions
+  are repaired, without a forced reload; until
   then the poll retries it and logs `Cannot open` each
   `bad_reload_interval`.
 - Configuration validation now rejects an EMP `*RateCutoff` equal to its
   `*RateCeiling`: such a cutoff never fired, because counts stop at the
   ceiling. A `supersedes_max_*` value equal to or above
   `supersedes_ceiling` is logged as a warning and the configuration still
-  loads. If you lower `supersedes_ceiling` to 45 or below, lower
-  `supersedes_max_faq` (default 45) and `supersedes_max_all_moderated`
-  (default 35) below it too, or those limits never fire.
+  loads. Each `supersedes_max_*` must stay below `supersedes_ceiling`
+  to fire (defaults: faq 45, all_moderated 35, moderated 10,
+  unknown_active 10, unmoderated 6, against a ceiling of 50): a ceiling
+  of 45 or lower needs `supersedes_max_faq` lowered too, lower ceilings
+  the others.
 - With `phr_aggressive => 1` and `flood_groups` set, articles without a
   posting host whose Path ends in a bare `.POSTED` marker are no longer
   counted by PHR; before, all such articles in a flood group shared one
@@ -44,16 +47,20 @@ version, and run `cleanfeed-admin.pl --check-config`.
   The dump is now written through `<emp_dump_file>.tmp` in the same
   directory and renamed over the old file: the news user needs write
   access to that directory, and a symlink or file mode set on the dump
-  file is replaced.
+  file is replaced. A dump that cannot be parsed is logged as an error
+  and not restored. At an INN throttle, the resume restores the dump only
+  if this process saved it at the throttle; when that save failed, the
+  live history is kept instead of an older dump.
 - The `peer_*` and `hierarchy_*` counters (status file and HTML report)
   now count each article once, at its accept or reject. Audit,
   quarantine and trusted-bypass events count only in `reject_rule_*`, so
   the peer and hierarchy totals drop where such events occur.
 - With `metrics_enabled => 0`, audit events no longer fill the rule,
   peer and hierarchy tables shown in the HTML report.
-- A peer or hierarchy policy with `mode => 'off'` now also skips the
-  byte-profile check in its default `policy` scope, even when the policy
-  inherits `allow_binary => 0`.
+- A policy that resolves to mode `off` (a peer or hierarchy policy with
+  `mode => 'off'`, or none with the global `policy_mode => 'off'`) now
+  also skips the byte-profile check in its default `policy` scope, even
+  when the policy inherits `allow_binary => 0`.
 - The byte-profile threshold compares the exact share: a body just above
   `binary_nonprintable_ratio_percent` (10.5% against 10) is now a
   finding, and a reject with `binary_byte_profile_mode => 'reject'`.
@@ -71,7 +78,9 @@ version, and run `cleanfeed-admin.pl --check-config`.
   traffic resumes.
 - `cleanfeed-admin.pl --check-config` now fails (exit 1) when a list
   exists but cannot be opened, and warns when a regex list has more than
-  5000 alternatives.
+  5000 alternatives (the default `external_regex_max_count`; the tool
+  does not read a changed value), counted as cleanfeed's loader counts
+  them.
 - If you copied the EMP `saveart` lines of the example
   `local_filter_reject`, update your copy: they now test the short
   reason (`$short_reason`), and EMP rejects start appearing in the
@@ -80,11 +89,14 @@ version, and run `cleanfeed-admin.pl --check-config`.
   between headers and body.
 - `badurls_tool/badurl.py`: the default expression now also counts
   https:// URLs, so totals rise. A full URL or `www.` host in
-  `include_list` is written without its scheme and `www.`. A log whose
-  first `hashlength` bytes contain non-ASCII text gets a new fingerprint
-  once: the first scan after the upgrade takes it for a rotated log and
+  `include_list` is written without its scheme and `www.`, and with the
+  default `regex_safe = True` with every regex character escaped (`?`,
+  `+`, `(`, `[` and the rest). A log whose first `hashlength` bytes
+  contain non-ASCII text, invalid UTF-8 or CR characters (CRLF line
+  ends) gets a new fingerprint once: the first scan after the upgrade takes it for a rotated log and
   counts its lines again until the old counts expire (`expire_hours`).
-  Logs with only ASCII text there keep their fingerprint.
+  Logs with only ASCII text and LF line ends there keep their
+  fingerprint.
 - MIME part headers in the body count only when the article's own
   `Content-Type` is `multipart/*` or `message/*`. A `text/plain` post,
   or one without `Content-Type`, that quotes lines such as
@@ -93,7 +105,7 @@ version, and run `cleanfeed-admin.pl --check-config`.
 - In `image_allowed` groups every binary MIME part must have an image
   file name: a photo together with a zip, or with an attachment without
   a file name, is now rejected as `CF-BINARY-MIME` whatever the order of
-  the parts.
+  the parts and whether the attachment has its own `Content-Type`.
 - The multipart HTML checks (`CF-HTML-MULTIPART`,
   `CF-HTML-MULTIPART-NO-PLAIN`) now also read a part `Content-Type`
   folded onto the next line.

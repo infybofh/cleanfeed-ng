@@ -26,7 +26,7 @@ our (@Captured_Syslog, %hdr, %state, %config, @groups, @followups, %status,
 do "$FindBin::Bin/../cleanfeed"
     or die "Cannot load cleanfeed: " . ($@ || $!);
 
-is($cleanfeed_ng_version, '2026.12.6-gw', 'runtime uses the December 2026 go-while fork release');
+is($cleanfeed_ng_version, '2026.12.7-gw', 'runtime uses the December 2026 go-while fork release');
 
 # Jesse Rehmer regression: union classifications must not be subtracted from
 # fupcnt.  Newsgroups can contain meow/topic groups that are absent from an

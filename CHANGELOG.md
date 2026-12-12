@@ -2,7 +2,10 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
-## Unreleased
+## 2026.12.7-gw - go-while/cleanfeed-ng fork release
+
+2026.12.6-gw plus the fixes from the second Astra 6.3 review below. See
+`RELEASE-NOTES-2026.12.7-gw.md` and `UPGRADING.md`.
 
 ### Fixed
 
@@ -15,12 +18,6 @@ All notable changes to cleanfeed-ng are documented here.
 - A list that could not be read is read again at the next `mtime` poll, so
   repairing its permissions is enough to load it.
 
-### Tests
-
-- Let tests fail where they could not: the `study()` check in
-  `tests/code_quality.t` matched nothing, the e2e runs could report a
-  cached pass after the filter changed (now `go test -count=1`), and an
-  empty or wrong `INN_E2E_SYSLOG` file skipped the syslog checks.
 - With `phr_aggressive`, articles without a posting host whose Path ends
   in a bare `.POSTED` marker no longer share one PHR counter across
   unrelated injectors.
@@ -41,7 +38,7 @@ All notable changes to cleanfeed-ng are documented here.
   fails, the resume keeps the live history instead of restoring the older
   dump.
 - Skip the policy-scoped byte profile for articles whose peer or hierarchy
-  policy resolves to mode `off`.
+  policy, or the global `policy_mode`, resolves to mode `off`.
 - Compare the byte-profile share exactly: 10.5% control bytes is now above
   a 10% threshold instead of being truncated to 10%.
 - Report yEnc `part=0` as an invalid part number also when `total=` is
@@ -74,16 +71,27 @@ All notable changes to cleanfeed-ng are documented here.
   `include_list` never matched in cleanfeed; the scheme and `www.` are now
   left out of the written rule.
 - The default `badurl.py` expression did not count https:// URLs.
+- `badurl.py` escaped only `.` and `-` in `include_list` entries; a full
+  URL with `?`, `+`, `(` or `[` did not match, or made cleanfeed drop the
+  whole `bad_url_central` list as an invalid regex.
 - Treat MIME part headers in the body only as parts of a multipart or
   message article: a plain text post quoting `Content-Type:
   application/json` (a pasted HTTP response) is no longer a binary.
 - Allow images in image groups only when every binary part is an image:
-  a photo followed by a zip or by a nameless attachment is now rejected
-  like the same parts in the other order.
+  a photo followed by a zip or by a nameless attachment, with or without
+  its own `Content-Type`, is now rejected like the same parts in the other
+  order.
 - Read a folded part `Content-Type` in the multipart HTML checks, so
   folding no longer reverses the HTML decision.
 - Reject an HTML attachment only when the file name ends in `.htm` or
   `.html`: `index.html.patch` is accepted.
+
+### Tests
+
+- Let tests fail where they could not: the `study()` check in
+  `tests/code_quality.t` matched nothing, the e2e runs could report a
+  cached pass after the filter changed (now `go test -count=1`), and an
+  empty or wrong `INN_E2E_SYSLOG` file skipped the syslog checks.
 
 ## 2026.12.6-gw - go-while/cleanfeed-ng fork release
 
