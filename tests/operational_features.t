@@ -1076,6 +1076,69 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
     like('Exclusive campaign 2026 #12345', qr/(?:$re)/i, 'a later # is part of the regex');
 }
 
+# A rule may end in a literal \|.  An unescaped | at either end of a line is a
+# legacy separator and must not leave an empty alternative behind.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    local $main::config_dir = $dir;
+    my $load = sub {
+        open my $fh, '>', "$dir/bad_subject" or die $!;
+        print $fh $_[0];
+        close $fh;
+        my $re = '';
+        read_regex('bad_subject', \$re);
+        return $re;
+    };
+    my $re = $load->("^Newsletter\\|\n^Promotion\$\n");
+    like('Newsletter| weekly', qr/(?:$re)/, 'rule ending in a literal pipe matches');
+    like('Promotion', qr/(?:$re)/, 'rule after a literal pipe still matches');
+    $re = $load->("foo|\nbar\n");
+    unlike('Unrelated subject', qr/(?:$re)/, 'legacy trailing | leaves no empty alternative');
+    like('bar', qr/(?:$re)/, 'rule after a legacy trailing | matches');
+    $re = $load->("|foo\nbar|\n");
+    unlike('Unrelated subject', qr/(?:$re)/, 'leading and last-line | leave no empty alternative');
+    $re = $load->("^a\\\\|\n^b\$\n");
+    like('a\\', qr/(?:$re)/, 'escaped backslash before a separator |');
+    unlike('Unrelated subject', qr/(?:$re)/, 'escaped backslash and | leave no empty alternative');
+}
+
+# A list that cannot be read loads empty and is read again at the next mtime
+# poll, even when only its permissions were repaired.  Tests run as root on the
+# test hosts, where a mode 000 file stays readable: drop the effective uid.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    chmod 0755, $dir or die $!;
+    local ($main::Bad_Subject, $main::Bad_Subject_RE, %Bad_Hosts, %Bad_File_Mtime);
+    local $main::config_dir = $dir;
+    local $config{bad_reload_mode} = 'mtime';
+    local $config{bad_reload_interval} = 60;
+    my %lists = (bad_subject => "^Unreadable list rule\$\n",
+                 bad_hosts => "unreadable.example.invalid\n");
+    for my $name (keys %lists) {
+        open my $fh, '>', "$dir/$name" or die $!;
+        print $fh $lists{$name};
+        close $fh;
+        chmod 0000, "$dir/$name" or die $!;
+    }
+    my $mtime = (stat("$dir/bad_subject"))[9];
+    {
+        local $> = $> == 0 ? 65534 : $>;
+        ok(-e "$dir/bad_subject" && !open(my $probe, '<', "$dir/bad_subject"),
+            'list exists but cannot be opened');
+        read_hashes();
+    }
+    is($main::Bad_Subject, '', 'unreadable regex list loads empty');
+    ok(!$Bad_Hosts{'unreadable.example.invalid'}, 'unreadable token list loads empty');
+    chmod 0644, "$dir/$_" or die $! for keys %lists;
+    is((stat("$dir/bad_subject"))[9], $mtime, 'repairing permissions keeps the mtime');
+    $now = time;
+    $Last_Bad_Mtime_Check = $now - 61;
+    maybe_reload_bad_files();
+    is($main::Bad_Subject, '^Unreadable list rule$', 'repaired regex list loads at the next poll');
+    ok($Bad_Hosts{'unreadable.example.invalid'}, 'repaired token list loads at the next poll');
+    ok(!bad_files_changed(), 'readable lists are not reloaded again');
+}
+
 # The injecting host is read from Injection-Info/X-Trace for every TLD.
 {
     local %hdr = (Path => 'peer.example.net!news.individual.de!not-for-mail',

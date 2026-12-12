@@ -148,4 +148,50 @@ like($text, qr/^accepted=8$/m, 'status contains accepted count');
     is($main::Config_Fingerprint, '', 'disabling fingerprint clears the old value');
 }
 
+# A reload drops policy tables and local hooks the new cleanfeed.local no
+# longer defines.  A replacement that fails to load keeps the previous ones.
+{
+    no strict 'refs';
+    my $dir = tempdir(CLEANUP => 1);
+    local $config_dir = $dir;
+    my $load = sub {
+        open my $out, '>', "$dir/cleanfeed.local" or die $!;
+        print {$out} $_[0];
+        close $out or die $!;
+        get_config();
+    };
+    my $hook = sub { defined &{"main::$_[0]"} ? &{"main::$_[0]"}() : 'undefined' };
+    $load->(<<'EOF');
+%Peer_Policies = ('^old-peer\.example$' => { mode => 'reject' });
+sub local_config { $Hierarchy_Policies{'^old\.'} = { mode => 'reject' }; }
+sub local_filter_first { return 'old first hook'; }
+sub local_filter_reject { return 'old reject hook'; }
+1;
+EOF
+    ok(exists $Peer_Policies{'^old-peer\.example$'}, 'peer policy loaded');
+    ok(exists $Hierarchy_Policies{'^old\.'}, 'hierarchy policy loaded by local_config');
+    is($hook->('local_filter_first'), 'old first hook', 'first hook loaded');
+    # A call site compiled while the hook exists, as after an INN filter reload.
+    my $call_site = eval 'sub { defined &local_filter_first ? local_filter_first() : "none" }'
+        or die $@;
+
+    $load->("%Peer_Policies = (;\n");
+    is($main::Local_Conf_Err, 1, 'broken replacement fails to load');
+    ok(exists $Peer_Policies{'^old-peer\.example$'}, 'failed load keeps the peer policy');
+    ok(exists $Hierarchy_Policies{'^old\.'}, 'failed load keeps the hierarchy policy');
+    is($hook->('local_filter_first'), 'old first hook', 'failed load keeps the first hook');
+    is($hook->('local_filter_reject'), 'old reject hook', 'failed load keeps the reject hook');
+    is($call_site->(), 'old first hook', 'failed load keeps the hook for compiled call sites');
+
+    $load->("\$config_local{maxgroups} = 9;\n1;\n");
+    is($main::Local_Conf_Err, 0, 'replacement without policies or hooks loads');
+    is($config{maxgroups}, 9, 'replacement setting applied');
+    is(scalar(keys %Peer_Policies), 0, 'reload drops the removed peer policy');
+    is(scalar(keys %Hierarchy_Policies), 0, 'reload drops the removed hierarchy policy');
+    for my $name (qw(local_config local_filter_first local_filter_reject)) {
+        is($hook->($name), 'undefined', "reload drops the removed $name");
+    }
+    is($call_site->(), 'none', 'compiled call sites no longer see the removed hook');
+}
+
 done_testing();
