@@ -3949,8 +3949,7 @@ sub apply_policy_engine {
     }
     return '' unless @matches;
 
-    my ($mode) = sort { $rank{$b} <=> $rank{$a} } map { $_->[2] } @matches;
-    if ($mode eq 'reject') {
+    if (grep { $_->[2] eq 'reject' } @matches) {
         # reject() performs the definitive count and structured event for
         # reject mode.  Logging here as well produced duplicate events and the
         # second event lost the explicit rule, falling back to rule=other.
@@ -3959,11 +3958,16 @@ sub apply_policy_engine {
             my $rej = reject($reason, $reason, $rule);
             return $rej if defined $rej and $rej ne '';
         }
-        return '';
+        # Every rejection was bypassed or suppressed: the other groups'
+        # matches still count.
+        @matches = grep { $_->[2] ne 'reject' } @matches;
+        return '' unless @matches;
     }
+    my ($mode) = sort { $rank{$b} <=> $rank{$a} } map { $_->[2] } @matches;
+    my %counted;
     for my $match (@matches) {
         my ($rule, $reason, $match_mode) = @$match;
-        policy_count($rule);
+        policy_count($rule) unless $counted{$rule}++;
         policy_log_event($match_mode, $rule, $reason) if $config{policy_log_matches};
     }
     if ($mode eq 'quarantine') {

@@ -71,6 +71,29 @@ is($r3, '', 'quarantine and audit accept');
 is($q3, 1, 'the stricter quarantine wins');
 is($a3, 0, 'and is counted once');
 
+# Review round 1: a suppressed rejection leaves the other groups' matches,
+# and a rule counts once per article.
+{
+    our %policy_rule_count;
+    $config{metrics_enabled} = 1;
+    $config{metrics_by_rule} = 1;
+    no warnings 'redefine';
+    local *main::local_filter_reject = sub { return 0 };
+    %Hierarchy_Policies = (
+        '^strict\.' => { mode => 'reject', max_bytes => 10 },
+        '^quiet\.' => { mode => 'quarantine', max_bytes => 10 },
+        '^loud\.' => { mode => 'audit', max_bytes => 10 },
+    );
+    %policy_rule_count = ();
+    my ($rr, $ra, $rq) = run_policy('strict.one', 'quiet.one');
+    is($rr, '', 'a suppressed rejection accepts');
+    is($rq, 1, 'the quarantine group still counts');
+    %policy_rule_count = ();
+    run_policy('loud.one', 'quiet.one');
+    is($policy_rule_count{'policy.size'}, 1, 'policy.size counts once for two groups');
+    $config{metrics_enabled} = 0;
+}
+
 # Peer policies still apply to every group; without groups the peer policy.
 %Peer_Policies = ('^peer\.example$' => { mode => 'reject', max_bytes => 10 });
 %Hierarchy_Policies = ('^big\.' => { max_bytes => 0 });
