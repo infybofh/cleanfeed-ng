@@ -2834,9 +2834,10 @@ sub mime_binary_type {
                 my ($sub_hdr, $sub_body) = split /\r?\n\r?\n/, $sub_part, 2;
                 next unless defined $sub_hdr;
                 (my $sub_unfolded = $sub_hdr) =~ s/\r?\n[ \t]+/ /g;
-                if ($sub_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i
-                    and $1 =~ m{^multipart/}i) {
-                    my $hit = __SUB__->($1, $sub_body, $depth + 1);
+                # Keep the value: the multipart test below resets $1.
+                my ($sub_ct) = $sub_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
+                if (defined $sub_ct and $sub_ct =~ m{^multipart/}i) {
+                    my $hit = __SUB__->($sub_ct, $sub_body, $depth + 1);
                     return $hit if $hit;
                     next;
                 }
@@ -2861,9 +2862,10 @@ sub mime_binary_type {
                 my ($part_hdr, $part_body) = split /\r?\n\r?\n/, $part, 2;
                 next unless defined $part_hdr;
                 (my $unfolded = $part_hdr) =~ s/\r?\n[ \t]+/ /g;
-                if ($unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i
-                    and $1 =~ m{^multipart/}i) {
-                    my $nested = $nested_parts->($1, $part_body, 2);
+                # Keep the value: the multipart test below resets $1.
+                my ($part_ct) = $unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
+                if (defined $part_ct and $part_ct =~ m{^multipart/}i) {
+                    my $nested = $nested_parts->($part_ct, $part_body, 2);
                     return $nested if $nested;
                     next;
                 }

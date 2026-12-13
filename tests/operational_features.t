@@ -1229,8 +1229,11 @@ SKIP: {
     local $main::config_dir = $dir;
     my $re = '';
     read_regex('bad_url_central', \$re);
-    is($re, 'manual\-tool\.example|full\-url\.example/offer|www\-only\.example|'
-        . 'query\.example/offer\?id=1&x=\(a\)\+\[b\]|spam\-tool\.example',
+    # Host rules start right after the scheme or www. (review-3 F19);
+    # rules with a path stay as written.
+    my $h = '(?:(?<=//)|(?<=www\.))(?:www\.)?';
+    is($re, "${h}manual\\-tool\\.example|full\\-url\\.example/offer|${h}www\\-only\\.example|"
+        . 'query\.example/offer\?id=1&x=\(a\)\+\[b\]|' . "${h}spam\\-tool\\.example",
         'badurl.py writes each expression alone on its line');
     like('see http://spam-tool.example/offer', qr/$HTTP\S*($re)/i,
         'generated bad_url_central matches the counted URL');

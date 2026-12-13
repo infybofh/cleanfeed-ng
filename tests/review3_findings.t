@@ -235,14 +235,24 @@ get_config();
     quiet_config();
     $config{do_phn} = 1;
     $config{PHNRateCutoff} = 1;
-    $config{flood_groups} = '^misc\.flood\.test$';
+    # Not a *.test group: PHN skips test groups.
+    $config{flood_groups} = '^misc\.flood\.example$';
     clear_group_class_cache();
     $PHNhistory = Cleanfeed::RateLimit->new();
     $PHNhistory->init(1, 20, 1800);
-    my @v = map { run_article(Newsgroups => 'misc.flood.test',
+    my @v = map { run_article(Newsgroups => 'misc.flood.example',
             'Injection-Info' => 'news.example; posting-account="acct-f8"',
             __BODY__ => "distinct body $_\r\n") } 1 .. 2;
     like($v[1], qr/\[CF-EMP-PHN\]/, 'F8: flood_groups does not skip PHN while PHR is off');
+    $config{do_phr} = 1;
+    $PHRhistory = Cleanfeed::RateLimit->new();
+    $PHRhistory->init(50, 80, 3600);
+    $PHNhistory = Cleanfeed::RateLimit->new();
+    $PHNhistory->init(1, 20, 1800);
+    @v = map { run_article(Newsgroups => 'misc.flood.example',
+            'Injection-Info' => 'news.example; posting-account="acct-f8"',
+            __BODY__ => "distinct body on $_\r\n") } 1 .. 2;
+    is($v[1], '', 'F8: with PHR on, flood_groups still hands the group to PHR');
 
     quiet_config();
     $config{do_phr} = 1;
