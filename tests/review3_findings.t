@@ -142,8 +142,13 @@ sub run_article {
     my $back = mime_fields_before($text . "Content-Type: image/x\n", length($text) - 1);
     my $lines = () = $back =~ /\n/g;
     ok($lines <= 30, "F2: at most 30 header lines are read back (got $lines)");
-    like(mime_fields_before("--x\nContent-Disposition: attachment; filename=\"a.jpg\"\nContent-Type: image/jpeg\n", 46),
-        qr/filename="a\.jpg"/, 'F2: the field right before Content-Type is read back');
+    # The caller passes the position of the line break before Content-Type.
+    for my $eol ("\n", "\r\n") {
+        my $part = "--x${eol}Content-Disposition: attachment; filename=\"a.jpg\"${eol}Content-Type: image/jpeg$eol";
+        my $back = mime_fields_before($part, index($part, "${eol}Content-Type"));
+        like($back, qr/filename="a\.jpg"/, 'F2: the field right before Content-Type is read back' . ($eol eq "\n" ? '' : ' (CRLF)'));
+        unlike($back, qr/--x/, 'F2: the boundary line is not read back' . ($eol eq "\n" ? '' : ' (CRLF)'));
+    }
 }
 
 # F3: nested multipart parts keep their own headers.
