@@ -81,6 +81,11 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - `bad_body` is not applied to followups or to articles posted only to
   report groups; `CF-BAD-HOST` concerns the posting host only.
 
+### Tests
+
+- The end-to-end suite in `tests/e2e` is Perl with core modules only
+  instead of Go; run it with `tests/e2e/run-e2e.sh`.
+
 ## 2026.12.8-gw - go-while/cleanfeed-ng fork release
 
 2026.12.7-gw plus the fixes from a review of 2026.12.7-gw by Muse Ember
