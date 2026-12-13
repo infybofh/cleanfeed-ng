@@ -5012,30 +5012,45 @@ sub read_hashes {
     load_external_regex('bad_body', 'Bad_Body', 'Bad_Body_RE', sub { qr/($_[0])/i });
     # The URL lists are compiled for url_rules_match(), which finds the URL
     # starts itself.
-    load_external_regex('bad_url', 'Bad_URL', 'Bad_URL_RE', sub { qr/\G\S*?($_[0])/i });
-    load_external_regex('bad_url_central', 'Bad_URL_Central', 'Bad_URL_Central_RE', sub { qr/\G\S*?($_[0])/i });
+    load_external_regex('bad_url', 'Bad_URL', 'Bad_URL_RE', sub { qr/(?=$_[0])/i });
+    load_external_regex('bad_url_central', 'Bad_URL_Central', 'Bad_URL_Central_RE', sub { qr/(?=$_[0])/i });
     update_bad_file_mtimes($mtimes_before);
     update_config_fingerprint() if $config{config_fingerprint_enabled};
 };
 
 # True when a bad_url rule matches after "http://", "https://" or "www."
 # and any non-space text, as /$HTTP\S*(rules)/i would, in linear time.  $re
-# is /\G\S*?(rules)/i.  The one regex was quadratic on a long line without
+# is /(?=rules)/i.  The one regex was quadratic on a long line without
 # spaces (such as "www." repeated): every URL start in the line scanned the
-# rest of it again.  The first URL start of a run of non-space characters
-# reaches every position a later one does, so after it fails the search
-# goes on after the run.
+# rest of it again.  Here the search for the next place where a rule
+# matches only moves forward, and each place is accepted when a URL start
+# ends at or before it in the same run of non-space characters.  The start
+# of that run and its first URL end are found once per run.
 sub url_rules_match {
     my ($text, $re) = @_;
     return 0 unless $re;
-    pos($text) = 0;
-    while ($text =~ /$HTTP/gio) {
-        my $after = pos($text);
-        return 1 if $text =~ /$re/g;
-        pos($text) = $after;
-        $text =~ /\G\S*/g;
+    my ($from, $run_start, $run_url_end, $last) = (0, 0, undef, 0);
+    while (1) {
+        pos($text) = $from;
+        return 0 unless $text =~ /$re/g;
+        my $at = pos($text);
+        # A new run when white space lies between the last place and this one.
+        my $gap = substr($text, $last, $at - $last);
+        if ($at == 0 or $gap =~ /\s/ or not defined $run_url_end) {
+            if ($gap =~ /.*\s/s) {
+                $run_start = $last + $+[0];
+                $run_url_end = undef;
+            }
+            unless (defined $run_url_end) {
+                pos($text) = $run_start;
+                $run_url_end = $text =~ /\G\S*?$HTTP/gio ? pos($text) : -1;
+            }
+        }
+        $last = $at;
+        return 1 if $run_url_end >= 0 and $run_url_end <= $at;
+        $from = $at + 1;
+        return 0 if $from > length $text;
     }
-    return 0;
 }
 
 sub load_external_regex {
