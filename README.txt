@@ -352,10 +352,12 @@ Important options include:
       Permit binaries when every target group is moderated.
 
   binary_scan_bytes
-      Number of bytes scanned from the start of the body.
+      Number of bytes scanned from the start of the body. 0 means the
+      default, 262144.
 
   binary_scan_tail_bytes
       Additional bytes scanned from the end, useful for yEnc terminators.
+      0 means the default, 16384; it does not turn the tail scan off.
 
   detect_mime_binaries
       Enable MIME entity/attachment classification.
@@ -570,7 +572,8 @@ The optional trusted_paths, trusted_hosts, trusted_from, and
 trusted_message_ids files provide granular allowlisting. They never create an
 unconditional bypass. Separate cleanfeed.local booleans control scoring,
 content, binary, crosspost, and size bypass classes. Safe defaults bypass only
-scoring/EMP checks.
+scoring/EMP checks. The bad_url and bad_url_central lists only add scoring
+points, so only the scoring bypass covers them.
 
 Diagnostics and fleet consistency:
 - the status snapshot includes a SHA-256 configuration fingerprint;

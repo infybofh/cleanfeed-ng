@@ -2,6 +2,61 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
+
+### Fixed
+
+- A rejection suppressed by `local_filter_reject` or bypassed by a trusted
+  list ended filtering at about thirty rule sites and left the article
+  uncounted; filtering now goes on, and accepted plus rejected equals the
+  articles counted.
+- `WebSocket`, `UserNotFound` and other words starting with a web-host
+  prefix scored as a body that is only a URL.
+- An image name in a part header field before `Content-Type` was lost,
+  turning a permitted photo into a misplaced binary.
+- A nested multipart part was searched as one text, so a disposition and
+  an encoding from two different inner parts made a binary attachment.
+- The MIME HTML checks missed `Content-Type:text/html` and
+  `Content-Type:text/plain` without a space, and took `text/htmlx` for
+  `text/html`.
+- `newgroup <name> moderated` was checked against `poison_groups` with
+  its argument.
+- `score_exclude` was missing from the `%config_append` keys; an addition
+  to a list set to `'0'` kept the `0`.
+- `flood_groups` turned PHN off even with PHR off; `phr_exempt` did not
+  cover the PHR host taken from Path.
+- Audit events were logged with `policy_log_matches = 0`.
+- `MIDmaxlife = 0` kept rejected Message-IDs for one hour.
+- The article-count list reload counted only accepted articles.
+- A list replaced while the others loaded kept its new mtime with the old
+  rules, so it was not read again.
+- A filter reload wrote a snapshot with reset totals and old per-peer
+  tables, kept the top tables across reloads, and divided new totals by
+  the time since the first load.
+- The EMP histories decayed by at most one step per trim, so a burst seen
+  before a long quiet spell could reject the next post.
+- `logart` with the internals bit wrote the cached body.
+- `bad_hosts` and `bad_hosts_central` entries with capitals never matched
+  the lowercased posting host.
+- The shipped `html_allowed` had `\.` in double quotes, so
+  `^microsoft.` matched `microsoft365.*`.
+- `cleanfeed-admin.pl --check-config` passed numbered back-references,
+  which mean another group once cleanfeed joins the rules.
+- The `bad_url*` samples and `badurl.py` rules matched inside longer
+  hosts and paths and not before a CR; the `bad_body` sample sentence
+  matched only a body of exactly that line.
+
+### Documentation
+
+- `trusted_bypass_content` does not cover the `bad_url*` lists: they only
+  add scoring points (`trusted_bypass_scoring`).
+- `binary_scan_bytes` and `binary_scan_tail_bytes` set to 0 mean the
+  defaults.
+- `bad_body` is not applied to followups or to articles posted only to
+  report groups; `CF-BAD-HOST` concerns the posting host only.
+
 ## 2026.12.8-gw - go-while/cleanfeed-ng fork release
 
 2026.12.7-gw plus the fixes from a review of 2026.12.7-gw by Muse Ember

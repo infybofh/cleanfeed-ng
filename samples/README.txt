@@ -9,8 +9,9 @@ IMPORTANT SAFETY RULES
 ----------------------
 
 1. bad_paths, bad_cancel_paths, bad_adult_paths, bad_hosts and
-   bad_hosts_central hold exact, case-sensitive tokens separated by
-   whitespace: Path tokens or posting hosts. They are not regular
+   bad_hosts_central hold exact tokens separated by whitespace: Path
+   tokens (case-sensitive) or posting hosts (compared in lower case, as
+   cleanfeed lowercases the posting host). They are not regular
    expressions, so rules 3 to 5 do not apply to them. In every other file
    each non-empty, non-comment line is a Perl regular expression. A broad or
    malformed expression can reject legitimate traffic.
@@ -33,8 +34,11 @@ bad_adult_paths
     groups.
 
 bad_body
-    Body expressions that cause unconditional rejection. This is the most
-    dangerous external rule file; use narrowly scoped expressions.
+    Body expressions that reject an article. They are not applied to
+    followups (articles with References) or to articles posted only to
+    spam_report_groups. This
+    is the most dangerous external rule file; use narrowly scoped
+    expressions.
 
 bad_cancel_paths
     Exact Path tokens from which user-generated cancel messages and

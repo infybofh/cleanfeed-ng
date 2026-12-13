@@ -11,6 +11,67 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased (fixes from the third Astra review of 2026.12.8-gw)
+
+- A rejection that `local_filter_reject` suppresses, or that a trusted
+  list bypasses, no longer ends filtering at about thirty checks (site
+  and Path lists, distribution, crosspost, topic, poison, HTML, Supersedes
+  and the control and cancel rules): the article goes on to the next
+  check, as it already did at the others, and an article that passes
+  every check is counted as accepted. A hook that returned false to
+  accept an article outright now only skips that one rejection.
+- A body that is only a word starting with web, www, user(s), members or
+  home (`WebSocket`, `UserNotFound`) no longer scores as a bare URL;
+  such a prefix counts only with a dot and a host label after it.
+- With `block_html_multipart = 0`, `Content-Type:text/plain` written
+  without a space now counts as the plain alternative, and
+  `Content-Type:text/html` without a space is now found; `text/htmlx`
+  is no longer taken for `text/html`.
+- A nested multipart part is checked part by part: a Base64 text part next
+  to a 7bit attachment is no longer a binary attachment.
+- In image groups, an image's file name in a field before `Content-Type`
+  (or after a `Content-ID`) now counts: such a photo is no longer a
+  misplaced binary.
+- `newgroup <name> moderated` is checked against `poison_groups` by its
+  group name; before, the `moderated` argument hid anchored entries such
+  as the shipped `^newsmon$`.
+- `score_exclude` can be extended with `%config_append`; before, the
+  addition was ignored. An addition to a list set to `'0'` replaces the
+  `0` instead of adding a literal `0` alternative.
+- With `do_phr = 0`, `flood_groups` no longer turns PHN off for those
+  groups. With `phr_aggressive`, `phr_exempt` now also covers the host
+  taken from Path.
+- `policy_log_matches = 0` now also silences the audit events of
+  `*_mode = audit` checks and of the Supersedes audit.
+- `MIDmaxlife = 0` keeps no rejected Message-IDs; before it meant one
+  hour.
+- `bad_reload_mode = articles` (or `both`) counts every article for
+  `bad_rate_reload`, not only accepted ones, so a feed of rejected
+  articles reloads the lists too.
+- `bad_hosts` and `bad_hosts_central` entries are compared in lower case,
+  like the posting host; entries with capitals now match.
+- A filter reload no longer writes a status snapshot of its own; the first
+  article after the reload writes one with the new counters. The top
+  offender tables and the interval rates restart with the counters at
+  every reload, and the top tables are kept only with `metrics_enabled`.
+- The EMP histories now decay by every step due at each trim, as a
+  restored history already did: after a long quiet spell the first post
+  of a burst no longer meets the old count.
+- `logart` with the internals bit (256) no longer writes the cached body
+  copies; the body is written only with the body bit (4).
+- The shipped `html_allowed` matches `^microsoft\.` literally:
+  `microsoft365.*` and similar groups no longer get native HTML.
+- `cleanfeed-admin.pl --check-config` fails on a regex list rule with a
+  numbered back-reference (`\1`, `\g{1}`): cleanfeed joins and wraps the
+  rules, so the number points at another group. Use `\g{-1}` or a named
+  group.
+- `badurls_tool/badurl.py` writes host rules that match only a whole host
+  right after the scheme or `www.` (before, `example.com` also matched
+  `notexample.com` and paths). Regenerate `bad_url_central`.
+- The `samples/bad_url*` and `samples/bad_body` examples now match a
+  whole host, a CRLF line end and a line of its own. Copied examples
+  should be updated.
+
 ## 2026.12.8-gw
 
 - The EMP dump (`emp_dump_file`) is now created with mode 0600, owner

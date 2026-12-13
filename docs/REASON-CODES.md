@@ -77,7 +77,7 @@ emitted by `policy_log_event()`.
 | `message_id` | `CF-MESSAGE-ID` | Message-ID history/check logic rejected the article. |
 | `header.invalid` | `CF-HEADER-INVALID` | Malformed or invalid mandatory header. |
 | `site.path` | `CF-BAD-PATH` | Path matched a configured bad-site/path rule. |
-| `site.host` | `CF-BAD-HOST` | Posting/injection host matched a deny rule. |
+| `site.host` | `CF-BAD-HOST` | Posting host matched a `bad_hosts` or `bad_hosts_central` entry. |
 | `header.reply_to` | `CF-BAD-REPLY-TO` | Reply-To matched a deny rule. |
 | `header.sender` | `CF-BAD-SENDER` | Sender matched a deny rule. |
 | `bot.signature` | `CF-BOT-SIGNATURE` | Historical bot/software signature matched. No longer emitted by the stock filter; kept for local hooks. |
