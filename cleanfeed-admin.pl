@@ -48,6 +48,12 @@ for my $f (@files) {
     push @warnings, "$f rule '$r' contains ' #': the rest of the line is part of the regex, not a comment"
         if $r =~ /\s#/;
     push @errors, "$f contains executable regex code" if $r =~ /\(\?\??\{/;
+    # cleanfeed joins the lines and wraps them in one capture group, so an
+    # absolute back-reference such as \1 or \g{1} points at another group at
+    # run time.  Relative (\g{-1}) and named (\k<name>) references keep their
+    # meaning.
+    push @errors, "$f rule '$r' uses a numbered back-reference; cleanfeed renumbers the groups, use \\g{-N} or (?<name>...) with \\k<name>"
+        if $r =~ /(?<!\\)(?:\\\\)*\\(?:[1-9]|g\{?[1-9])/;
     push @warnings, "$f contains a very long rule (".length($r)." chars)" if length($r)>4096;
     my $ok=eval { qr/$r/; 1 }; push @errors, "$f invalid regex '$r': $@" unless $ok;
   }

@@ -207,6 +207,21 @@ def RegexSafe(regex):
     return re.sub(r'([.^$*+?{}\[\]\\|()\-])', r'\\\1', regex.lower())
 
 
+# cleanfeed matches "http://", "https://" or "www." and then any non-space
+# text before each rule, so a bare host would also match inside a longer host
+# name (example.com in notexample.com) or in another site's path.  A host
+# rule therefore starts right after the scheme or "www." (with an optional
+# "www." of its own, which the default extraction regex leaves out).
+HOST_START = r'(?:(?<=//)|(?<=www\.))(?:www\.)?'
+
+
+def HostRule(hit):
+    """Anchor an escaped host name to the start of the URL's host."""
+    if re.match(r'^[\w\\.\-]+$', hit):
+        return HOST_START + hit
+    return hit
+
+
 def ScanFiles(files, cutoff):
     """Read a list of files.  Return an occurances count of each individual
     regex match contained within those files."""
@@ -340,7 +355,7 @@ def ProcessLogfiles():
             if not hit:
                 continue
             if config.regex_safe:
-                hit = RegexSafe(hit)
+                hit = HostRule(RegexSafe(hit))
         # Cleanfeed reads one whole regex per line: notes go above it.
         badurl.write("# Manually included\n%s\n" % (hit,))
         print("%-40s Manually included" % (hit,))
@@ -352,7 +367,7 @@ def ProcessLogfiles():
             inc = Excluded(hit, include)
             # Regex Safe mode ensures text output is escaped.
             if config.regex_safe:
-                hit = RegexSafe(hit)
+                hit = HostRule(RegexSafe(hit))
             #else:
             #    entry = hit
             if not inc and not exc:

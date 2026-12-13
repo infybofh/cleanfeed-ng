@@ -2,8 +2,8 @@
 # =========
 # Exact posting hosts, not regular expressions.  Cleanfeed rejects an article
 # when its posting host (from Injection-Info posting-host= or
-# NNTP-Posting-Host) is exactly equal to an entry.  The match is
-# case-sensitive: copy the value as it appears in the audit or policy log.
+# NNTP-Posting-Host) is exactly equal to an entry.  Both sides are compared
+# in lower case, so Reader7.Example and reader7.example are the same entry.
 # Whitespace separates entries; # starts a comment.
 #
 # One host name:

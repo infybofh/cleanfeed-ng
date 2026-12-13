@@ -402,7 +402,7 @@ sub get_config {
     mime_html_allowed => '^pgsql\.|^relcom\.|^gmane\.',
 
     ### HTML allowed here (if block_html is True)
-    html_allowed => "^relcom\.|^microsoft\.",
+    html_allowed => '^relcom\.|^microsoft\.',
 
     test_groups => '\.test(ing)?(?:$|\.)|^es\.pruebas|^borland\.public\.test2'.
         '|^cern\.testnews',
@@ -592,9 +592,14 @@ sub get_config {
                     refuse_messageids net_abuse_groups spam_report_groups
                     adult_groups not_adult_groups faq_groups ratio_exclude 
                     image_allowed image_extensions meow_groups
-                    topic1_groups topic2_groups local_approved_groups)) {
+                    topic1_groups topic2_groups local_approved_groups
+                    score_exclude)) {
                 if (defined $config_append{$_}) {
-                    $config{$_} .= "|$config_append{$_}";
+                    # '' and '0' mean "no entries": an addition replaces them
+                    # instead of joining a literal "0" alternative.
+                    my $base = defined $config{$_} ? $config{$_} : '';
+                    $base = '' if $base eq '0';
+                    $config{$_} = "$base|$config_append{$_}";
                     $config{$_} =~ s/\|\|/\|/g;
                 }
                 $config{$_} =~ s/^\|//;
@@ -665,8 +670,10 @@ $Hostname = '(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]*[a-zA-Z0-9])?)'.
 $url = $HTTP.$HOST.'|'.$WebHost . $HOST .'\.'. "$TLDs|$HTTP(?:$IP|$IPv6Literal|$StealthIP)";
 # requires the http:// part but accepts any hostname or tld, or IP-based url.
 $url2 = "$HTTP(?:$HOST|$IP|$IPv6Literal|$StealthIP)";
-# http:// is optional if $WebHost matches, any tld accepted.
-$url3 = "(?:$HTTP|$WebHost)$HOST";
+# http:// is optional if $WebHost matches, any tld accepted.  A bare prefix
+# must be followed by a dot and a host label ("web.example"), or ordinary
+# words such as WebSocket or UserNotFound would count as URLs.
+$url3 = "(?:$HTTP$HOST|$WebHost\\.[\\w\\-]$HOST)";
 $stealthURL = "$HTTP(?:$IP|$IPv6Literal|$StealthIP)";
 $simpleURL = $HTTP . $HOST . $PORT . '(?:\/[^\s<>]+)?';
 # match the whole URL including path (used by body_urls() )
@@ -738,13 +745,15 @@ my $cleanfeed_initialization_ok = eval {
     setup_stuff();
     $INN_Dontrejectfiltered = detect_inn_dontrejectfiltered();
 
-    # is this a reload?
-    if (defined $Start_Time) {
-        writestats(1) if $MODE eq 'inn';        # write the stats file
-    } else {
+    # is this a reload?  setup_stuff() has already reset the article
+    # counters, so no snapshot is written here: the first article after the
+    # load writes one that describes only the new counters.
+    if (not defined $Start_Time) {
         restore_emp() if $config{do_emp_dump};  # load the saved state
         $Start_Time = time;
     }
+    # Rates divide the counters by the time since they were reset.
+    $Counter_Epoch = time;
 
     # Optional policy tables populated by cleanfeed.local.
     # Keys are Perl regular expressions; values are hash references.
@@ -753,9 +762,10 @@ my $cleanfeed_initialization_ok = eval {
     %policy_rule_count = ();
     %policy_peer_count = ();
     %policy_hierarchy_count = ();
-    %top_peer_reject = () unless %top_peer_reject;
-    %top_host_reject = () unless %top_host_reject;
-    %top_group_reject = () unless %top_group_reject;
+    # The top tables restart with the article counters at every load.
+    %top_peer_reject = ();
+    %top_host_reject = ();
+    %top_group_reject = ();
     %rate_peer = () unless %rate_peer;
     %rate_host = () unless %rate_host;
     %Bad_File_Mtime = () unless %Bad_File_Mtime;
@@ -943,8 +953,8 @@ sub validate_configuration {
 # filter_art() and make INN disable Perl filtering.
 sub init_mid_history {
     $MIDhistory = Cleanfeed::Queue->new();
-    $MIDhistory->maxlife($config{MIDmaxlife} * 3600)
-        if $MIDhistory and $config{MIDmaxlife};
+    # MIDmaxlife 0 keeps no rejected Message-IDs at all.
+    $MIDhistory->maxlife(($config{MIDmaxlife} || 0) * 3600) if $MIDhistory;
     return $MIDhistory;
 }
 
@@ -1043,7 +1053,9 @@ sub setup_stuff {
 
     init_mid_history();
 
-    $timer{time} = time if $config{timer_info} and not $timer{time};
+    # Interval rates restart with the counters.
+    %timer = ();
+    $timer{time} = time if $config{timer_info};
 }
 
 # Drop all cached group classifications.  This is called after configuration is
@@ -1455,14 +1467,8 @@ sub filter_art {
         # This branch is an accepted decision, not an unaccounted bypass.  Keep
         # the accepted/timer metrics consistent with the normal end of
         # filter_art(), while preserving the historical no-check semantics.
-        $status{accepted}++;
-        policy_count('accepted', $state{peer}, $groups[0])
-            if $config{metrics_enabled};
-        policy_log_event('accept', 'accepted', '')
-            if $config{policy_log_accepts};
-        $timer{accepted}++ if $config{timer_info};
         trimhashes() if $now - $Last_Trim >= $config{trim_interval};
-        return '';
+        return accept_article();
     }
 
     # Even a feed rejected entirely by the guards or policy needs maintenance.
@@ -1559,7 +1565,7 @@ sub filter_art {
     $gr{alllocal} = ($gr{localhier} == $state{grpfupcnt});
 
     # If all newsgroups are excluded from filtering, bail now
-    return '' if $gr{skip};
+    return accept_article() if $gr{skip};
 
     foreach (@Restricted_List) {
         $gr{'rg_'.$_.'_only'} = ($gr{'rg_'.$_} == $state{grpcnt});
@@ -1570,13 +1576,17 @@ sub filter_art {
     };
 
     # checks common to all article types #####################################
-    return reject("Bad host ($state{posting_host})", 'Bad site', 'site.host')
-        if exists $Bad_Hosts{$state{posting_host}}
-        or exists $Bad_Hosts_Central{$state{posting_host}};
+    if (exists $Bad_Hosts{$state{posting_host}} or exists $Bad_Hosts_Central{$state{posting_host}}) {
+        my $rej = reject("Bad host ($state{posting_host})", 'Bad site', 'site.host');
+        return $rej if defined $rej and $rej ne '';
+    }
 
     @Path_Entries = split(/!/, $hdr{Path});
     foreach (@Path_Entries) {
-        return reject("Bad path ($_)", 'Bad site') if exists $Bad_Path{$_};
+        if (exists $Bad_Path{$_}) {
+            my $rej = reject("Bad path ($_)", 'Bad site');
+            return $rej if defined $rej and $rej ne '';
+        }
     }
 
     # This check should only trap articles in inn < 2.6. From that time,
@@ -1623,16 +1633,20 @@ sub filter_art {
         # basic checks on headers ############################################
         if ($gr{adult}) {
             foreach (@Path_Entries) {
-                return reject("Bad path ($_)", 'Bad site')
-                    if exists $Bad_Adult_Path{$_};
+                if (exists $Bad_Adult_Path{$_}) {
+                    my $rej = reject("Bad path ($_)", 'Bad site');
+                    return $rej if defined $rej and $rej ne '';
+                }
             }
         }
         # If an article is fed locally and contains an Approved header, reject
         # it unless all groups match config{local_approved_groups}.
         if ($state{localfeed} and $hdr{Approved}) {
-            return reject("Forged approval: $hdr{Approved}",
-                          'Forged Approval')
-                unless $gr{approved};
+            unless ($gr{approved}) {
+                my $rej = reject("Forged approval: $hdr{Approved}",
+                          'Forged Approval');
+                return $rej if defined $rej and $rej ne '';
+            }
         };
 
         # Do any elements of the Path appear more than once.
@@ -1643,18 +1657,25 @@ sub filter_art {
         #return reject('Duplicated Path entry', 'Bad Path')
         #    if (scalar @Path_Entries) != (scalar @Path_Entries2);
 
-        return reject('U2 violation - invalid distribution', 'U2 violation')
-            if $gr{rg_net} and $hdr{Distribution} !~ /^[ \t]*4[Gg][Hh][ \t]*$/;
+        if ($gr{rg_net} and $hdr{Distribution} !~ /^[ \t]*4[Gg][Hh][ \t]*$/) {
+            my $rej = reject('U2 violation - invalid distribution', 'U2 violation');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('U2 violation - excessive crossposting', 'U2 violation')
-            if $gr{rg_net} and $state{fupcnt} > 3;
+        if ($gr{rg_net} and $state{fupcnt} > 3) {
+            my $rej = reject('U2 violation - excessive crossposting', 'U2 violation');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('bofh violation - excessive crossposting','U2 violation')
-            if $gr{rg_bofh} and $state{fupcnt} > 3;
+        if ($gr{rg_bofh} and $state{fupcnt} > 3) {
+            my $rej = reject('bofh violation - excessive crossposting','U2 violation');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('bofh violation - invalid distribution', 'U2 violation')
-            if $gr{rg_bofh}
-                and $hdr{Distribution} !~ /^[ \t]*[Bb][Oo][Ff][Hh][ \t]*$/;
+        if ($gr{rg_bofh} and $hdr{Distribution} !~ /^[ \t]*[Bb][Oo][Ff][Hh][ \t]*$/) {
+            my $rej = reject('bofh violation - invalid distribution', 'U2 violation');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         if ($state{fupcnt} > $config{maxgroups}) {
             my $rej = reject('Too many newsgroups');
@@ -1675,25 +1696,25 @@ sub filter_art {
             return $rej if defined $rej and $rej ne '';
         }
 
-        return reject('Topic Filter (Off-Topic1)', 'Topic Filter')
-            if $gr{topic1}
-                and $gr{topic1} >= $config{on_topic1_mingroups}
-                and $config{off_topic1_maxgroups}
-                and $state{fupcnt} - $state{fup_topic1} > $config{off_topic1_maxgroups};
+        if ($gr{topic1} and $gr{topic1} >= $config{on_topic1_mingroups} and $config{off_topic1_maxgroups} and $state{fupcnt} - $state{fup_topic1} > $config{off_topic1_maxgroups}) {
+            my $rej = reject('Topic Filter (Off-Topic1)', 'Topic Filter');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('Topic Filter (On-Topic1)', 'Topic Filter')
-            if $gr{topic1} and $config{on_topic1_maxgroups}
-                and $gr{topic1} > $config{on_topic1_maxgroups};
+        if ($gr{topic1} and $config{on_topic1_maxgroups} and $gr{topic1} > $config{on_topic1_maxgroups}) {
+            my $rej = reject('Topic Filter (On-Topic1)', 'Topic Filter');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('Topic Filter (topic2)', 'Topic Filter')
-            if $gr{topic2}
-                and $gr{topic2} >= $config{on_topic2_mingroups}
-                and $config{off_topic2_maxgroups}
-                and $state{fupcnt} - $state{fup_topic2} > $config{off_topic2_maxgroups};
+        if ($gr{topic2} and $gr{topic2} >= $config{on_topic2_mingroups} and $config{off_topic2_maxgroups} and $state{fupcnt} - $state{fup_topic2} > $config{off_topic2_maxgroups}) {
+            my $rej = reject('Topic Filter (topic2)', 'Topic Filter');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('Topic Filter (On-Topic2)', 'Topic Filter')
-            if $gr{topic2} and $config{on_topic2_maxgroups}
-                and $gr{topic2} > $config{on_topic2_maxgroups};
+        if ($gr{topic2} and $config{on_topic2_maxgroups} and $gr{topic2} > $config{on_topic2_maxgroups}) {
+            my $rej = reject('Topic Filter (On-Topic2)', 'Topic Filter');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         if ($gr{test} > 2) {
             my $rej = reject('Too many test groups in crosspost',
@@ -1712,11 +1733,16 @@ sub filter_art {
             return $rej if defined $rej and $rej ne '';
         }
 
-        return reject('Poison newsgroup') if $gr{poison} and $state{grpcnt} > 1;
+        if ($gr{poison} and $state{grpcnt} > 1) {
+            my $rej = reject('Poison newsgroup');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         foreach (@Restricted_List) {
-            return reject("hierarchy violation - crosspost outside $_")
-                if $gr{'rg_'.$_} and not $gr{'rg_'.$_.'_only'};
+            if ($gr{'rg_'.$_} and not $gr{'rg_'.$_.'_only'}) {
+                my $rej = reject("hierarchy violation - crosspost outside $_");
+                return $rej if defined $rej and $rej ne '';
+            }
         }
 
         # binaries and MIME checks ###########################################
@@ -1787,8 +1813,7 @@ sub filter_art {
 
         if ($config{block_mime_html} and not $gr{mime_html}) {
             # MIME encapsulated HTML (attached *.html file)
-            return reject('HTML file attachment', 'HTML', 'html.attachment')
-                if $lch{'content-type'} =~ /multipart/
+            if ($lch{'content-type'} =~ /multipart/
                 # The atomic group fixes the first "filename"/"file:" on a
                 # line, so a long line cannot backtrack quadratically; a
                 # ".htm" after any later one also follows the first one.
@@ -1797,7 +1822,10 @@ sub filter_art {
                 # A header may be folded onto the next lines; the inner
                 # loops are simple, so only the folds count as iterations.
                 and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?filename)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
-                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?file:)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im);
+                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?file:)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im)) {
+                my $rej = reject('HTML file attachment', 'HTML', 'html.attachment');
+                return $rej if defined $rej and $rej ne '';
+            }
 
             # Only one of the following two subsections can be applied,
             # depending on the state of config{block_html_multipart}.  If it's
@@ -1806,33 +1834,43 @@ sub filter_art {
             # elements will be rejected.
 
             # MIME text/html without text/plain.  The media type may follow
-            # on a folded line ("Content-Type:" LF TAB "text/html").
-            return reject('HTML Multipart without Text/Plain.', 'HTML',
-                'html.multipart_plain_missing')
-                if not $config{block_html_multipart}
+            # on a folded line ("Content-Type:" LF TAB "text/html") or
+            # directly after the colon, and ends at a parameter, a space or
+            # the end of the line (text/htmlx is another type).
+            if (not $config{block_html_multipart}
                 and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/html#imo
-                and not $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/plain#imo;
+                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#imo
+                and not $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/plain(?=[\t ;\r\n]|\z)#imo) {
+                my $rej = reject('HTML Multipart without Text/Plain.', 'HTML',
+                    'html.multipart_plain_missing');
+                return $rej if defined $rej and $rej ne '';
+            }
 
             # MIME HTML regardless of text/plain element
-            return reject('HTML Multipart', 'HTML', 'html.multipart')
-                if $config{block_html_multipart}
+            if ($config{block_html_multipart}
                 and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])+)text/html#imo;
+                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#imo) {
+                my $rej = reject('HTML Multipart', 'HTML', 'html.multipart');
+                return $rej if defined $rej and $rej ne '';
+            }
         };
 
         # HTML Inline
         if ($config{block_html} and not $gr{html}) {
             # HTML formatted postings
-                return reject('HTML post', 'HTML')
-                    if $lch{'content-type'} =~ m#text/html#;
+                if ($lch{'content-type'} =~ m#text/html#) {
+                    my $rej = reject('HTML post', 'HTML');
+                    return $rej if defined $rej and $rej ne '';
+                }
         };
 
         # Some consider <img> tags as a greater evil than other HTML.
         if ($config{block_html_images}
         and $lch{'content-type'} !~ m#text/plain#) {
-            return reject('HTML Image Tags', 'HTML', 'html.image')
-            if $hdr{__BODY__} =~ /\<img$hws+src/i;
+            if ($hdr{__BODY__} =~ /\<img$hws+src/i) {
+                my $rej = reject('HTML Image Tags', 'HTML', 'html.image');
+                return $rej if defined $rej and $rej ne '';
+            }
         };
 
             
@@ -1899,7 +1937,10 @@ sub filter_art {
             # all of those are absent does it use the shared injector fallback.
             # The weak fallback audits by default and rejects only when the
             # legacy phn_aggressive switch is explicitly enabled.
-            if ($config{do_phn} and not $gr{phrinc} and not $gr{phnskip}
+            # flood_groups hands an article to PHR, so it skips PHN only
+            # while PHR is on.
+            if ($config{do_phn} and not ($gr{phrinc} and $config{do_phr})
+            and not $gr{phnskip}
             and not $gr{alltest} and not $gr{allmod}
             and not ($gr{binary} and $state{lines} > 100)) {
                 my $phn_result = apply_phn_filter($sortgrps);
@@ -1946,7 +1987,10 @@ sub filter_art {
                 if ($exc_count > 1) {
                     $server =~ s/.*!//; # Strip all but the right-most entry.
                     # A bare .POSTED marker is no source; never share its key.
+                    # phr_exempt applies to this key as to a posting host.
                     if ($server ne '' and $server ne '.posted'
+                            and not ($config{phr_exempt}
+                                and $server =~ /(?:$config{phr_exempt})/o)
                             and $PHRhistory->add("$server")) {
                         my $rej = reject('EMP Path/high-risk-group threshold exceeded', 'EMP (phr)', 'emp.phr');
                         return $rej if defined $rej and $rej ne '';
@@ -1958,8 +2002,10 @@ sub filter_art {
         # Supersedes checks ##################################################
         if ($hdr{Supersedes}) {
             foreach (@Path_Entries) {
-                return reject("Supersedes with $_ in path", 'Rogue Supersedes')
-                    if exists $Bad_Cancel_Path{$_};
+                if (exists $Bad_Cancel_Path{$_}) {
+                    my $rej = reject("Supersedes with $_ in path", 'Rogue Supersedes');
+                    return $rej if defined $rej and $rej ne '';
+                }
             }
         }
 
@@ -1988,10 +2034,12 @@ sub filter_art {
                         $status{audited}++;
                         policy_count('supersedes');
                         policy_log_event('audit', 'supersedes',
-                            "Excessive Supersedes ($state{posting_host})");
+                            "Excessive Supersedes ($state{posting_host})")
+                            if $config{policy_log_matches};
                     } else {
-                        return reject('Excessive Supersedes '
+                        my $rej = reject('Excessive Supersedes '
                             ."($state{posting_host})", 'Excessive Supersedes');
+                        return $rej if defined $rej and $rej ne '';
                     }
                 }
             }
@@ -2318,42 +2366,57 @@ sub filter_art {
     # cancel messages ########################################################
     } elsif ($hdr{Control} =~ /^$hws*cancel/i) {
         foreach (@Path_Entries) {
-            return reject("Cancel with $_ in path", 'Rogue cancel')
-                if exists $Bad_Cancel_Path{$_};
+            if (exists $Bad_Cancel_Path{$_}) {
+                my $rej = reject("Cancel with $_ in path", 'Rogue cancel');
+                return $rej if defined $rej and $rej ne '';
+            }
         }
 
-        return reject('User-issued spam cancel')
-            if $config{block_user_spamcancels}
-                and $state{injection_host} and $state{posting_host}
-                and $hdr{Path} =~ /!cyberspam!/;
+        if ($config{block_user_spamcancels} and $state{injection_host} and $state{posting_host} and $hdr{Path} =~ /!cyberspam!/) {
+            my $rej = reject('User-issued spam cancel');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('User-issued cancel')
-            if $config{block_user_cancels}
-                and not $hdr{Path} =~ /!cyberspam!/;
+        if ($config{block_user_cancels} and not $hdr{Path} =~ /!cyberspam!/) {
+            my $rej = reject('User-issued cancel');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('Cancel in forbidden group', 'Rogue cancel')
-            if $gr{no_cancel} and not $hdr{Path} =~ /!cyberspam!/;
+        if ($gr{no_cancel} and not $hdr{Path} =~ /!cyberspam!/) {
+            my $rej = reject('Cancel in forbidden group', 'Rogue cancel');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         if ($config{block_late_cancels}
                 and $hdr{Control} =~ /^cancel$hws+(.+)$/i) {
-            return reject('Cancel for rejected article')
-                if $MIDhistory->check($1);
+            if ($MIDhistory->check($1)) {
+                my $rej = reject('Cancel for rejected article');
+                return $rej if defined $rej and $rej ne '';
+            }
         }
 
-        return reject('Cancel with Supersedes header')
-            if $hdr{Supersedes};
+        if ($hdr{Supersedes}) {
+            my $rej = reject('Cancel with Supersedes header');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject('Rogue cancel (newsgroups)', 'Rogue cancel')
-            if grep(/^control(?:\.cancel)?$/, @groups);
+        if (grep(/^control(?:\.cancel)?$/, @groups)) {
+            my $rej = reject('Rogue cancel (newsgroups)', 'Rogue cancel');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         # from Ricardo's "FAQ" + hipcrime signatures
-        return reject("Rogue cancel ($1)", 'Rogue cancel')
-            if $hdr{Path} =~ /(h[i\d]pcr[i\d]me|(?:hip|hacker|crack|porn|cripple|gimp|cunt|hole|fag|aids|faq|god|hindu|dothead|jew|kike|moslem|towelhead|nazi|kraut|nerd|geek|nigger|redneck|rice|slanteye|spick|whine)cancel|cyberwhin(?:er|ing))/;
+        if ($hdr{Path} =~ /(h[i\d]pcr[i\d]me|(?:hip|hacker|crack|porn|cripple|gimp|cunt|hole|fag|aids|faq|god|hindu|dothead|jew|kike|moslem|towelhead|nazi|kraut|nerd|geek|nigger|redneck|rice|slanteye|spick|whine)cancel|cyberwhin(?:er|ing))/) {
+            my $rej = reject("Rogue cancel ($1)", 'Rogue cancel');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         if ($hdr{'X-Cancelled-By'} or $hdr{'X-Canceled-By'}) {
             my $xcb = lc ($hdr{'X-Cancelled-By'} || $hdr{'X-Canceled-By'});
-            return reject('Bad X-Cancelled-By', 'Rogue cancel')
-                if $xcb !~ /\w\@\w/;
+            if ($xcb !~ /\w\@\w/) {
+                my $rej = reject('Bad X-Cancelled-By', 'Rogue cancel');
+                return $rej if defined $rej and $rej ne '';
+            }
         }
 
         if (defined &local_filter_cancel) {
@@ -2368,22 +2431,30 @@ sub filter_art {
     } elsif ($hdr{Control} =~ /^$hws*((?:new|rm)group)$hws+(.*)/i) {
         # innd and controlchan accept the verb in any case.
         my $control_type = lc $1;
-        my $control_group = $2;
+        # "newgroup <name> [moderated]": the policy applies to the name only.
+        my ($control_group) = split ' ', $2;
+        $control_group = '' unless defined $control_group;
 
         if ($control_group
                 =~ /^(?:comp|misc|news|rec|soc|sci|humanities|talk)\./) {
-            return reject("Big 8 $control_type message from wrong address",
-                    'Bad control message', 'control.big8_source')
-                if $hdr{From} !~ /group-admin\@isc\.org/;
+            if ($hdr{From} !~ /group-admin\@isc\.org/) {
+                my $rej = reject("Big 8 $control_type message from wrong address",
+                    'Bad control message', 'control.big8_source');
+                return $rej if defined $rej and $rej ne '';
+            }
         }
 
-        return reject("Unapproved $control_type message",
-            'Bad control message', 'control.unapproved') if not $hdr{Approved};
+        if (not $hdr{Approved}) {
+            my $rej = reject("Unapproved $control_type message",
+            'Bad control message', 'control.unapproved');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject("Newgroup for poison group $control_group",
-            'Bad control message', 'control.poison_group')
-            if $control_type eq 'newgroup' and $config{poison_groups}
-                and $control_group =~ /$config{poison_groups}/o;
+        if ($control_type eq 'newgroup' and $config{poison_groups} and $control_group =~ /$config{poison_groups}/o) {
+            my $rej = reject("Newgroup for poison group $control_group",
+            'Bad control message', 'control.poison_group');
+            return $rej if defined $rej and $rej ne '';
+        }
 
         if (defined &local_filter_control) {
             my @result = local_filter_control();
@@ -2398,20 +2469,31 @@ sub filter_art {
         my $control_type = lc $1;
         my $control_group = $2;
     
-        return reject("$control_type with Supersedes header", undef, 'supersedes')
-            if $hdr{Supersedes};
+        if ($hdr{Supersedes}) {
+            my $rej = reject("$control_type with Supersedes header", undef, 'supersedes');
+            return $rej if defined $rej and $rej ne '';
+        }
 
-        return reject("Obsolete $1 control message", 'Bad control message',
-            'control.obsolete')
-            if $config{drop_useless_controls}
-                and $control_type =~ /^(sendsys|senduuname|version|whogets)$/;
-        return reject("Unwanted $1 control message", 'Bad control message')
-            if $config{drop_ihave_sendme}
-                and $control_type =~ /^(ihave|sendme)$/;
+        if ($config{drop_useless_controls} and $control_type =~ /^(sendsys|senduuname|version|whogets)$/) {
+            my $rej = reject("Obsolete $1 control message", 'Bad control message',
+            'control.obsolete');
+            return $rej if defined $rej and $rej ne '';
+        }
+        if ($config{drop_ihave_sendme} and $control_type =~ /^(ihave|sendme)$/) {
+            my $rej = reject("Unwanted $1 control message", 'Bad control message');
+            return $rej if defined $rej and $rej ne '';
+        }
 
     }
     ##########################################################################
 
+    return accept_article();
+}
+
+# Every accepted article ends here, so that accepted plus rejected equals
+# the articles counted.  A rejection that local_filter_reject suppresses or a
+# trusted list bypasses goes on to the next check, never straight here.
+sub accept_article {
     $status{accepted}++;
     policy_count('accepted', $state{peer}, $groups[0]) if $config{metrics_enabled};
     policy_log_event('accept', 'accepted', '') if $config{policy_log_accepts};
@@ -2477,6 +2559,27 @@ sub external_regex_body {
 
     $state{external_regex_body} = lc($normalized || '');
     return $state{external_regex_body};
+}
+
+# The header fields of the same MIME part that precede position $pos of
+# $text (the line break before a Content-Type field).  Reads back at most
+# 8 kB and stops at the first line that is no header field or fold: a blank
+# line or a boundary delimiter.
+sub mime_fields_before {
+    my ($text, $pos) = @_;
+    my $from = $pos > 8192 ? $pos - 8192 : 0;
+    my @lines = split /\n/, substr($text, $from, $pos - $from), -1;
+    shift @lines if $from > 0;    # a cut first line is no whole field
+    my @fields;
+    while (@lines) {
+        my $line = $lines[-1];
+        last unless $line =~ /\A(?:[!-9;-~]+:|[ \t])/;
+        unshift @fields, pop @lines;
+    }
+    return '' unless @fields;
+    # A fold before the first field name belongs to a field outside the window.
+    shift @fields while @fields and $fields[0] =~ /\A[ \t]/;
+    return @fields ? "\n" . join("\n", @fields) : '';
 }
 
 sub binary_scan_body {
@@ -2647,9 +2750,11 @@ sub mime_binary_type {
     # exception needs every binary part to be an image: the first part
     # without an image extension ends the scan and its extension is kept.
     my $part_type;
-    while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:(?:Content-(?:Transfer-Encoding|Disposition):[^\r\n]*(?:\r?\n[ \t]+[^\r\n]+)*\r?\n){0,3})/ig) {
-        my $block = $&;
+    while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:[!-9;-~]+:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*\r?\n){0,30}/ig) {
         my $ct = $1;
+        # The file name may be in any field of the part header, before or
+        # after Content-Type: take the whole header block around it.
+        my $block = mime_fields_before($scan, $-[0]) . $&;
         next if $ct =~ m{^\s*(?:text|message)/}i;
         next unless $ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
@@ -2703,6 +2808,43 @@ sub mime_binary_type {
             }
             return 'MIME attachment';
         };
+        # A nested multipart part is split at its own boundary, so that a
+        # disposition and an encoding count only in the same part header.
+        # The fallback over the whole text stays for a nested part whose
+        # boundary is missing.  Three nesting levels are plenty for mail and
+        # news clients (signed over mixed over alternative).
+        # __SUB__ recurses without a closure that refers to itself (which
+        # would leak one closure per article).
+        my $nested_parts = sub {
+            use feature 'current_sub';
+            my ($ct, $text, $depth) = @_;
+            return 0 unless defined $text;
+            my $inner = mime_ct_params($ct)->{boundary};
+            unless (defined $inner and length $inner and $depth <= 3
+                    and $text =~ /(?:\A|\r?\n)--\Q$inner\E[ \t]*(?:\r?\n|\z)/) {
+                my $hit = $fallback_attachment->($text);
+                return $image_only->($hit) ? $hit : 0;
+            }
+            my @sub = split /((?:\A|\r?\n)--\Q$inner\E(?:--)?[ \t]*(?=\r?\n|\z))/, $text;
+            for (my $j = 1; $j + 1 <= $#sub; $j += 2) {
+                last if $sub[$j] =~ /--\Q$inner\E--[ \t]*\z/;
+                my $sub_part = $sub[$j + 1];
+                next unless defined $sub_part and $sub_part =~ s/\A\r?\n//;
+                next if $sub_part =~ /\A\r?\n/;
+                my ($sub_hdr, $sub_body) = split /\r?\n\r?\n/, $sub_part, 2;
+                next unless defined $sub_hdr;
+                (my $sub_unfolded = $sub_hdr) =~ s/\r?\n[ \t]+/ /g;
+                if ($sub_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i
+                    and $1 =~ m{^multipart/}i) {
+                    my $hit = __SUB__->($1, $sub_body, $depth + 1);
+                    return $hit if $hit;
+                    next;
+                }
+                my $hit = $part_is_attachment->($sub_unfolded);
+                return $hit if $image_only->($hit);
+            }
+            return 0;
+        };
         my $boundary;
         $boundary = mime_ct_params($top_ct)->{boundary}
             if $top_ct =~ m{\A\s*multipart/}i;
@@ -2721,8 +2863,8 @@ sub mime_binary_type {
                 (my $unfolded = $part_hdr) =~ s/\r?\n[ \t]+/ /g;
                 if ($unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i
                     and $1 =~ m{^multipart/}i) {
-                    my $nested = $fallback_attachment->($part_body);
-                    return $nested if $image_only->($nested);
+                    my $nested = $nested_parts->($1, $part_body, 2);
+                    return $nested if $nested;
                     next;
                 }
                 my $hit = $part_is_attachment->($unfolded);
@@ -3181,9 +3323,19 @@ sub bad_file_names {
               bad_from bad_subject bad_body bad_url bad_url_central trusted_paths
               trusted_hosts trusted_from trusted_message_ids);
 }
+sub bad_file_mtime_snapshot {
+    return {} unless $config_dir;
+    my %m;
+    for my $f (bad_file_names()) { my $p="$config_dir/$f"; $m{$f}=(-e $p ? (stat($p))[9]||0 : 0); }
+    return \%m;
+}
+# Record the times taken before the lists were read: a list replaced while
+# the others load then differs at the next check and is read again.
 sub update_bad_file_mtimes {
+    my ($before) = @_;
     return unless $config_dir;
-    for my $f (bad_file_names()) { my $p="$config_dir/$f"; $Bad_File_Mtime{$f}=(-e $p ? (stat($p))[9]||0 : 0); }
+    $before ||= bad_file_mtime_snapshot();
+    $Bad_File_Mtime{$_} = $before->{$_} for bad_file_names();
     # A list that could not be read counts as changed until it is read.
     delete @Bad_File_Mtime{grep { $Unreadable_List{"$config_dir/$_"} } bad_file_names()};
 }
@@ -3198,9 +3350,11 @@ sub maybe_reload_bad_files {
     if (($mode eq 'mtime'||$mode eq 'both') && $now-$Last_Bad_Mtime_Check >= $config{bad_reload_interval}) {
         $Last_Bad_Mtime_Check=$now; $reload=1 if bad_files_changed();
     }
-    if (($mode eq 'articles'||$mode eq 'both') && $status{accepted}>0 && $config{bad_rate_reload}>0
-        && $status{accepted}%$config{bad_rate_reload}==0 && $status{accepted}>($status{bad_reloaded}||0)) {
-        $status{bad_reloaded}=$status{accepted}; $reload=1;
+    # Every article counts, so that a feed of rejected articles reloads too.
+    my $seen = $status{articles} || 0;
+    if (($mode eq 'articles'||$mode eq 'both') && $seen>0 && $config{bad_rate_reload}>0
+        && $seen%$config{bad_rate_reload}==0 && $seen>($status{bad_reloaded}||0)) {
+        $status{bad_reloaded}=$seen; $reload=1;
     }
     if ($reload) { slog('N','Reloading external cleanfeed lists'); read_hashes(); }
 }
@@ -3291,7 +3445,7 @@ sub mode_result {
     if ($mode eq 'audit') {
         $status{audited}++;
         policy_count($rule);
-        policy_log_event('audit', $rule, $reason);
+        policy_log_event('audit', $rule, $reason) if $config{policy_log_matches};
         return '';
     }
 
@@ -3672,7 +3826,8 @@ sub apply_lightweight_guards {
 
 sub record_top_offender {
     my ($rule) = @_;
-    return unless $config{top_offenders_enabled};
+    # Only the metrics snapshot shows these tables.
+    return unless $config{top_offenders_enabled} and $config{metrics_enabled};
 
     # Keep only bounded summary counters.  This avoids storing Message-IDs or
     # unbounded per-article state while still identifying noisy peers, posting
@@ -4572,7 +4727,8 @@ sub writestats {
 sub timer_stats {
     my ($report_now) = @_;
     $report_now = time if not defined $report_now;
-    my $started = defined $Start_Time ? $Start_Time : $report_now;
+    my $started = defined $Counter_Epoch ? $Counter_Epoch
+        : defined $Start_Time ? $Start_Time : $report_now;
     my $uptime = $report_now - $started;
     $uptime = 1 if $uptime < 1;
 
@@ -4670,9 +4826,11 @@ sub logart {
         print LOCAL "$hdr{'Message-ID'}\n" if $format & 128;
     };
 
-    # Debug Cleanfeed Internals
+    # Debug Cleanfeed Internals.  The cached body copies are left out: the
+    # body is written only when bit 3 (Include Body) asks for it.
     if ($format & 256) {
         foreach (sort keys %state) {
+            next if $_ eq 'binary_scan_body' or $_ eq 'external_regex_body';
             print LOCAL "state{$_}: $state{$_}\n" if $state{$_};
         };
         foreach (sort keys %gr) {
@@ -4829,11 +4987,14 @@ sub slog {
 # parse the data files
 ##############################################################################
 sub read_hashes {
+    my $mtimes_before = bad_file_mtime_snapshot();
     read_hash('bad_paths', \%Bad_Path);
     read_hash('bad_cancel_paths', \%Bad_Cancel_Path);
     read_hash('bad_adult_paths', \%Bad_Adult_Path);
-    read_hash('bad_hosts', \%Bad_Hosts);
-    read_hash('bad_hosts_central', \%Bad_Hosts_Central);
+    # The posting host is compared in lower case (normalize_domain), so the
+    # host lists are too; Path tokens stay as they are written.
+    read_hash('bad_hosts', \%Bad_Hosts, 1);
+    read_hash('bad_hosts_central', \%Bad_Hosts_Central, 1);
     load_external_regex('trusted_paths', 'Trusted_Paths', 'Trusted_Paths_RE', sub { qr/(?:$_[0])/i });
     load_external_regex('trusted_hosts', 'Trusted_Hosts', 'Trusted_Hosts_RE', sub { qr/(?:$_[0])/i });
     load_external_regex('trusted_from', 'Trusted_From', 'Trusted_From_RE', sub { qr/(?:$_[0])/i });
@@ -4846,7 +5007,7 @@ sub read_hashes {
     load_external_regex('bad_body', 'Bad_Body', 'Bad_Body_RE', sub { qr/($_[0])/i });
     load_external_regex('bad_url', 'Bad_URL', 'Bad_URL_RE', sub { qr/$HTTP\S*($_[0])/i });
     load_external_regex('bad_url_central', 'Bad_URL_Central', 'Bad_URL_Central_RE', sub { qr/$HTTP\S*($_[0])/i });
-    update_bad_file_mtimes();
+    update_bad_file_mtimes($mtimes_before);
     update_config_fingerprint() if $config{config_fingerprint_enabled};
 };
 
@@ -4879,11 +5040,11 @@ sub load_external_regex {
 }
 
 sub read_hash {
-    my ($file, $hash) = @_;
+    my ($file, $hash, $lowercase) = @_;
 
     my @list;
     $Config_Input_Digest{$file} = read_file("$config_dir/$file", \@list);
-    %$hash = map { $_ => 1 } @list;
+    %$hash = map { ($lowercase ? lc $_ : $_) => 1 } @list;
 }
 
 sub read_regex {
@@ -5019,23 +5180,15 @@ sub add2 {
     return 0;
 }
 
+# Apply every decay step due since each entry's timestamp, so that a live
+# history ages like the same history saved and restored: after a long quiet
+# spell an entry has decayed fully, not by one step.
 sub trim {
     my ($self) = @_;
-    my $now = time;
-
-    my @del;
-    while (my ($id, $val) = each %{$self->{history}}) {
-        if ($now - $val->[1] > $self->{dectable}->[$val->[0]]) {
-            $self->{history}->{$id}[0]--;
-            $self->{history}->{$id}[1] = $now;
-        }
-        push @del, $id if $self->{history}->{$id}[0] < 1;
-    }
-    delete @{$self->{history}}{@del};
+    return $self->decay;
 }
 
-# Like trim, but apply every decay step due since each entry's timestamp
-# (for a restored history; each step lowers the count, so this ends).
+# Each step lowers the count, so this ends.
 sub decay {
     my ($self) = @_;
     my $now = time;
@@ -5117,6 +5270,8 @@ sub new {
 sub add {
     my ($self, $elem) = @_;
 
+    # A lifetime of 0 keeps nothing.
+    return unless $self->{maxlife} > 0;
     $self->{history}->{$elem} = time;
 }
 
@@ -5124,6 +5279,7 @@ sub check {
     my ($self, $elem) = @_;
 
     # An ID past its lifetime counts as absent, also before the next trim.
+    return 0 unless $self->{maxlife} > 0;
     return 1 if exists $self->{history}->{$elem}
         and time - $self->{history}->{$elem} <= $self->{maxlife};
     return 0;

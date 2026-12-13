@@ -250,7 +250,9 @@ sub local_config {
 
     # Granular trusted-list bypass. Trusted files never imply an unconditional bypass.
     trusted_bypass_scoring => 1,     # Bypass scoring and EMP checks for trusted matches.
-    trusted_bypass_content => 0,     # Bypass From/Subject/Body/URL/malformed checks.
+    trusted_bypass_content => 0,     # Bypass From/Subject/Body/malformed checks.
+                                     # bad_url/bad_url_central only add scoring
+                                     # points: trusted_bypass_scoring covers them.
     trusted_bypass_binary => 0,      # Bypass binary policy checks; normally keep 0.
     trusted_bypass_crosspost => 0,   # Bypass crosspost checks; normally keep 0.
     trusted_bypass_size => 0,        # Bypass article-size policy; normally keep 0.
@@ -389,7 +391,7 @@ sub local_config {
     mime_html_allowed => '^pgsql\.|^relcom\.|^gmane\.',
 
     ### HTML allowed here (if block_html is True)
-    html_allowed => "^relcom\.|^microsoft\.",
+    html_allowed => '^relcom\.|^microsoft\.',
 
     test_groups => '\.test(ing)?(?:$|\.)|^es\.pruebas|^borland\.public\.test2'.
         '|^cern\.testnews',

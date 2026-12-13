@@ -1,12 +1,18 @@
 # bad_body
 # ========
 # One Perl regular expression per line, matched against a bounded article-body
-# preview.  A hit is an unconditional rejection.  Use only unique, stable
+# preview (lowercased, CRLF line ends kept).  A hit rejects the article; the
+# list is not applied to followups (articles with References) or to articles
+# posted only to spam_report_groups.  ^ and $ match at the start and end of the whole
+# preview; inside (?m: ... ) they match at every line.  "$" does not match
+# before the CR of a line end, so end a line with \r?$.  A bare (?m) would
+# also change the rules on the lines after it, which are joined into one
+# expression.  Use only unique, stable
 # campaign markers that cannot plausibly occur in discussion, quotations,
 # source code, spam reports, or FAQs.
 #
-# Exact campaign sentence, allowing variable whitespace:
-# ^limited\s+time\s+offer\s+campaign-id-12345$
+# Exact campaign sentence on a line of its own, allowing variable whitespace:
+# (?m:^limited\s+time\s+offer\s+campaign-id-12345\r?$)
 #
 # Unique machine marker appearing anywhere in the scanned body:
 # payload-id:\s*deadbeefcafebabe
