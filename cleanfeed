@@ -4105,7 +4105,12 @@ sub policy_quoted_value {
     $value =~ s/[\r\n\t]+/ /g;
     $value =~ s/\s+/ /g;
     $value =~ s/([\\"])/\\$1/g;
-    $value = substr($value, 0, $limit) if $limit and length($value) > $limit;
+    if ($limit and length($value) > $limit) {
+        $value = substr($value, 0, $limit);
+        # Never end inside an escape: an odd run of trailing backslashes
+        # would escape the closing quote.
+        $value =~ s/\\\z// if $value =~ /(?<!\\)(?:\\\\)*\\\z/;
+    }
     return '"' . $value . '"';
 }
 

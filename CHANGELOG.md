@@ -50,6 +50,10 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).
 
+- A structured reason cut at 240 characters could end inside an escape,
+  so the closing quote was escaped and the audit analyzer lost the
+  reason.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only
