@@ -208,19 +208,20 @@ def RegexSafe(regex):
 
 
 # cleanfeed matches "http://", "https://" or "www." and then any non-space
-# text before each rule, so a bare host would also match inside a longer host
-# name (example.com in notexample.com), in another site's path, or as the
-# start of another domain (example.com in example.community).  A host rule
-# therefore starts right after the scheme or "www.", where it also takes the
-# host's subdomains (www. and cdn. as before), and ends where the host ends.
-HOST_START = r'(?:(?<=//)|(?<=www\.))(?:[\w\-]+\.)*'
+# text before each rule, so a bare host would also match as the start of
+# another domain (example.com in example.community or example.com.other.net).
+# A host rule therefore ends where the host ends.  It still matches as the
+# end of a longer host name (notexample.com) or in another site's path: a
+# start check in front of every rule made the scan of long bodies many times
+# slower, because Perl can then no longer skip to the places where a rule's
+# first characters occur.
 HOST_END = r'(?![\w\-]|\.[\w\-])'
 
 
 def HostRule(hit):
-    """Anchor an escaped host name to the URL's host and its subdomains."""
+    """End an escaped host name where the URL's host ends."""
     if re.match(r'^[\w\\.\-]+$', hit):
-        return HOST_START + hit + HOST_END
+        return hit + HOST_END
     return hit
 
 

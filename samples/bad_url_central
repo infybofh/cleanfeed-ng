@@ -4,20 +4,20 @@
 # Cleanfeed itself performs no network download; an external cron job or timer
 # should validate and atomically replace this file.
 #
-# The rules start and end as described in bad_url, so that a host matches
-# only as a whole host name directly after the scheme or "www.".
+# The rules end as described in bad_url, so that a host does not match as
+# the start of another domain.
 #
 # Exact domain and subdomains:
-# (?:(?<=//)|(?<=www\.))(?:[a-z0-9-]+\.)*malware-campaign\.example(?![a-z0-9-]|\.[a-z0-9])
+# malware-campaign\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Exact path on a shared legitimate host:
-# (?:(?<=//)|(?<=www\.))(?:www\.)?legitimate-host\.example/drop/campaign-4711(?![^/?#\s])
+# legitimate-host\.example/drop/campaign-4711(?![^/?#\s])
 #
 # Bounded generated hosts:
-# (?:(?<=//)|(?<=www\.))click-[a-f0-9]{12}\.tracking-abuse\.example(?![a-z0-9-]|\.[a-z0-9])
+# click-[a-f0-9]{12}\.tracking-abuse\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Two campaign domains:
-# (?:(?<=//)|(?<=www\.))(?:payload-one|payload-two)\.bad-network\.example(?![a-z0-9-]|\.[a-z0-9])
+# (?:payload-one|payload-two)\.bad-network\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Entries must have published criteria and expiry/review rules. Never add an
 # entire URL shortener, cloud provider, public paste service, or top-level

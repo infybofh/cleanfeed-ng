@@ -44,8 +44,8 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
   `^microsoft.` matched `microsoft365.*`.
 - `cleanfeed-admin.pl --check-config` passed numbered back-references,
   which mean another group once cleanfeed joins the rules.
-- The `bad_url*` samples and `badurl.py` rules matched inside longer
-  hosts, other domains and paths, and the samples not before a CR; the
+- The `bad_url*` samples and `badurl.py` rules matched as the start of
+  other domains, and the sample paths not before a CR; the
   `bad_body` sample sentence matched only a body of exactly that line.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).

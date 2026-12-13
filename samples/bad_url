@@ -6,31 +6,33 @@
 # delimiters.
 #
 # Cleanfeed puts "http://", "https://" or "www." and then any run of
-# non-space characters in front of each line, so a bare host name would also
-# match inside a longer host (notmalware-domain.example) or in the path of
-# another site.  The examples below therefore start with
-#   (?:(?<=//)|(?<=www\.))
-# (the host follows the scheme or "www." directly) and end a host with
+# non-space characters in front of each line, so a host name matches the host
+# and its subdomains, but also as the start of another domain
+# (malware-domain.example.org), as the end of a longer host
+# (notmalware-domain.example) and in the path of another site.  The examples
+# below end a host with
 #   (?![a-z0-9-]|\.[a-z0-9])
 # (no further host label follows) or a path with
 #   (?![^/?#\s])
 # (a slash, ?, #, white space or the end follows).  A line end is CRLF in
-# an article, and "$" alone does not match before the CR.
+# an article, and "$" alone does not match before the CR.  Start each rule
+# with the host itself: a look-behind or other check in front of every rule
+# makes the scan of long bodies many times slower.
 #
 # Exact domain and every subdomain:
-# (?:(?<=//)|(?<=www\.))(?:[a-z0-9-]+\.)*malware-domain\.example(?![a-z0-9-]|\.[a-z0-9])
+# malware-domain\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Only one exact campaign path on a legitimate host:
-# (?:(?<=//)|(?<=www\.))(?:www\.)?legitimate-host\.example/promo/campaign-4711(?![^/?#\s])
+# legitimate-host\.example/promo/campaign-4711(?![^/?#\s])
 #
 # Generated tracking host with exactly twelve hexadecimal characters:
-# (?:(?<=//)|(?<=www\.))click-[a-f0-9]{12}\.tracking-abuse\.example(?![a-z0-9-]|\.[a-z0-9])
+# click-[a-f0-9]{12}\.tracking-abuse\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Two related domains without duplicating the suffix:
-# (?:(?<=//)|(?<=www\.))(?:drop-one|drop-two)\.bad-network\.example(?![a-z0-9-]|\.[a-z0-9])
+# (?:drop-one|drop-two)\.bad-network\.example(?![a-z0-9-]|\.[a-z0-9])
 #
 # Punycode/IDN host example (match the ASCII form seen in logs):
-# (?:(?<=//)|(?<=www\.))xn--example-campaign-9db\.invalid(?![a-z0-9-]|\.[a-z0-9])
+# xn--example-campaign-9db\.invalid(?![a-z0-9-]|\.[a-z0-9])
 #
 # Avoid bare shorteners, public cloud/storage hosts, common TLDs, or broad
 # expressions such as ".*download.*".  Shared services need path- or

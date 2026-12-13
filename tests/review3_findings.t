@@ -373,36 +373,39 @@ $config_dir = '';
     like($out, qr/state\{posting_host\}: reader\.example/, 'F18: other internals are still written');
 }
 
-# F19: the URL samples and the generator match whole hosts only.
+# F19: the URL samples and the generator end a host where it ends.  They
+# start with the host itself: a check in front of every rule made the scan
+# of long bodies many times slower (review round 2).
 {
-    my @sample = grep { /^# \(\?:\(\?<=/ } split /\n/, slurp("$root/samples/bad_url");
-    my ($host_rule) = map { substr($_, 2) } grep { /malware-domain/ } @sample;
-    my ($path_rule) = map { substr($_, 2) } grep { /campaign-4711/ } @sample;
+    my @sample = map { substr($_, 2) } grep { /^# [a-z(]\S*\\\.\S*\(\?!/ } split /\n/, slurp("$root/samples/bad_url");
+    my ($host_rule) = grep { /malware-domain/ } @sample;
+    my ($path_rule) = grep { /campaign-4711/ } @sample;
     ok(defined $host_rule && defined $path_rule, 'F19: the samples are found');
+    is(scalar(grep { /^\(\?<[=!]|^\(\?:\(\?<[=!]/ } @sample), 0, 'F19: no sample starts with a look-behind');
     my $host = qr/$HTTP\S*($host_rule)/i;
     like("see https://malware-domain.example\r\n", $host, 'F19: the host before CRLF');
     like("see https://x.malware-domain.example/a", $host, 'F19: a subdomain');
     like("see www.Malware-Domain.example/a", $host, 'F19: www. and mixed case');
-    unlike("see https://notmalware-domain.example/", $host, 'F19: a longer host is no match');
-    unlike("see https://other.example/malware-domain.example", $host, 'F19: a path is no match');
     unlike("see https://malware-domain.example.org/", $host, 'F19: another domain is no match');
+    unlike("see https://malware-domain.examples/", $host, 'F19: a longer label is no match');
     my $path = qr/$HTTP\S*($path_rule)/i;
     like("https://legitimate-host.example/promo/campaign-4711\r\n", $path, 'F19: the path before CRLF');
     like("https://www.legitimate-host.example/promo/campaign-4711?x=1", $path, 'F19: the path with a query');
     unlike("https://legitimate-host.example/promo/campaign-47110", $path, 'F19: a longer path is no match');
 
     my $py = slurp("$root/badurls_tool/badurl.py");
-    my ($host_start) = $py =~ /^HOST_START = r'([^']+)'/m;
     my ($host_end) = $py =~ /^HOST_END = r'([^']+)'/m;
-    ok(defined $host_start && defined $host_end, 'F19: the generator host anchors are found');
-    my $gen = qr/$HTTP\S*(${host_start}spam\.example$host_end)/i;
+    ok(defined $host_end, 'F19: the generator host end is found');
+    unlike($py, qr/^HOST_START\b/m, 'F19: the generator writes no start check');
+    my $gen = qr/$HTTP\S*(spam\.example$host_end)/i;
     like("https://www.spam.example/x", $gen, 'F19: generated rule matches its host');
     like("https://cdn.spam.example:8080/x", $gen, 'F19: generated rule matches a subdomain');
     like("see https://spam.example\r\n", $gen, 'F19: generated rule matches before CRLF');
-    unlike("https://notspam.example/x", $gen, 'F19: generated rule skips a longer host');
+    like("see https://spam.example.", $gen, 'F19: generated rule matches before a full stop');
     unlike("https://spam.example.org/x", $gen, 'F19: generated rule skips another domain');
     unlike("https://spam.examples/x", $gen, 'F19: generated rule skips a longer label');
-    unlike("https://other.example/spam.example", $gen, 'F19: generated rule skips a path');
+    # Known limit, documented in UPGRADING.md: the end of a longer host.
+    like("https://notspam.example/x", $gen, 'F19: the end of a longer host still matches (documented)');
 }
 
 # F20: the bad_body sample sentence matches a CRLF line of its own.

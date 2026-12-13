@@ -65,15 +65,16 @@ version, and run `cleanfeed-admin.pl --check-config`.
   numbered back-reference (`\1`, `\g{1}`): cleanfeed joins and wraps the
   rules, so the number points at another group. Use `\g{-1}` or a named
   group.
-- `badurls_tool/badurl.py` writes host rules that match the host and its
-  subdomains right after the scheme or `www.`, up to the end of the host:
-  `example.com` no longer matches `notexample.com`, `example.community`,
-  `example.com.other.net` or a path on another site. Regenerate
-  `bad_url_central`. The default extraction `regex` in `config.py` now
+- `badurls_tool/badurl.py` writes host rules that end where the host ends:
+  `example.com` no longer matches `example.community` or
+  `example.com.other.net`. It still matches `notexample.com` and a path on
+  another site; a start check in front of each rule made the scan many
+  times slower. Regenerate `bad_url_central`. The default extraction `regex` in `config.py` now
   takes hosts of up to 253 characters (was 70); a copied `config.py` with
   `{6,70}` cuts longer hosts, and their rules then never match.
-- The `samples/bad_url*` and `samples/bad_body` examples now match a
-  whole host, a CRLF line end and a line of its own. Copied examples
+- The `samples/bad_url*` examples now end a host where it ends and a path
+  before a CRLF line end; the `samples/bad_body` example matches a line of
+  its own. Copied examples
   should be updated.
 
 ## 2026.12.8-gw
