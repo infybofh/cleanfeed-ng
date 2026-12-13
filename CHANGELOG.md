@@ -53,22 +53,18 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
   without spaces (such as `www.` repeated) took quadratic time: more than
   20 seconds for 64 kB inside innd. The lists are now matched in linear
   time with the same decisions.
-
 - A structured reason cut at 240 characters could end inside an escape,
   so the closing quote was escaped and the audit analyzer lost the
   reason.
-
 - A `Content-Type` line quoted inside the text part of a real multipart
   article (a pasted HTTP response) was read as a part header, so the
   article counted as a binary. A header block that follows a line of
   ordinary text no longer counts as a part header.
-
 - A crosspost merged the hierarchy policies of all its groups into one,
   so the last sorted group decided: a general policy applied for
   `example.zulu` could lift the size or binary limit set for
   `example.alpha`. Each destination group now keeps its own policy and
   mode, and the strictest outcome wins.
-
 - A `cleanfeed.local` that failed validation stayed in effect, values it
   set before failing to load were applied, and a `local_config()` that
   died reached the load guard, while the log said that built-in or
