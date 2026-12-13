@@ -607,10 +607,12 @@ sub get_config {
                     my $base = defined $config{$_} ? $config{$_} : '';
                     $base = '' if $base eq '0';
                     $config{$_} = "$base|$config_append{$_}";
-                    $config{$_} =~ s/\|\|/\|/g;
+                    # Only normalize the expression being extended. An odd
+                    # number of backslashes makes a pipe literal.
+                    $config{$_} =~ s#(?<!\\)((?:\\\\)*)\|\|+#$1|#g;
+                    $config{$_} =~ s/^\|//;
+                    $config{$_} =~ s#(?<!\\)((?:\\\\)*)\|\z#$1#;
                 }
-                $config{$_} =~ s/^\|//;
-                $config{$_} =~ s/\|$//;
             }
             undef %config_append;
         }
@@ -1460,6 +1462,17 @@ sub filter_art {
     # to keep unrelated users of a public injector in separate histories.
     populate_posting_identity_state();
 
+    # Flag hooks may inspect both arrays. Private replies have no
+    # public followup destination.
+    @groups = sort(split(/[,\s]+/, $hdr{Newsgroups}));
+    if (($hdr{'Followup-To'} || '') =~ /^\s*poster\s*$/i) {
+        @followups = ();
+    } elsif ($hdr{'Followup-To'}) {
+        @followups = split(/[,\s]+/, $hdr{'Followup-To'});
+    } else {
+        @followups = @groups;
+    }
+
     # Provide a user-defined function for tagging posts that are fed from
     # sources the operator considers local.  Note: This includes, but is
     # not limited to articles received via nnrpd.
@@ -1472,14 +1485,6 @@ sub filter_art {
     # hardcoded but doing so might get me kneecapped.
     if (defined &local_flag_spamsource) {
         $state{spamsource} = local_flag_spamsource();
-    };
-
-    # break out newsgroups into an array
-    @groups = sort(split(/[,\s]+/, $hdr{Newsgroups}));
-    if ($hdr{'Followup-To'}) {
-        @followups = split(/[,\s]+/, $hdr{'Followup-To'});
-    } else {
-        @followups = @groups;
     };
 
     # Produce a Newsgroups string sorted alphanumerically.  This is
@@ -1607,10 +1612,6 @@ sub filter_art {
 
     # If all newsgroups are excluded from filtering, bail now
     return accept_article() if $gr{skip};
-
-    foreach (@Restricted_List) {
-        $gr{'rg_'.$_.'_only'} = ($gr{'rg_'.$_} == $state{grpcnt});
-    }
 
     if ($hdr{'Content-Type'} =~ /charset="?([^";\s]+)/io) {
         $state{charset} = lc($1);
@@ -1780,7 +1781,7 @@ sub filter_art {
         }
 
         foreach (@Restricted_List) {
-            if ($gr{'rg_'.$_} and not $gr{'rg_'.$_.'_only'}) {
+            if ($gr{'rg_'.$_} and $gr{'rg_'.$_} != $state{grpcnt}) {
                 my $rej = reject("hierarchy violation - crosspost outside $_");
                 return $rej if defined $rej and $rej ne '';
             }
@@ -1829,7 +1830,7 @@ sub filter_art {
                             my $rej = reject("Binary Image: misplaced $state{file_extension}",
                                 undef, 'binary.image');
                             return $rej if defined $rej and $rej ne '';
-                            $binary_bypassed = 1;
+                            $binary_bypassed = defined $rej;
                         }
                         # gr{image} is true when distro matches bin_allowed
                         # or image_allowed
@@ -1839,7 +1840,7 @@ sub filter_art {
                             my $rej = reject("Binary: misplaced binary",
                                 undef, $binary_rule);
                             return $rej if defined $rej and $rej ne '';
-                            $binary_bypassed = 1;
+                            $binary_bypassed = defined $rej;
                         };
                     }; # End of misplaced binary check
                     # If configured to reject all binary, we do it last so
@@ -4065,7 +4066,10 @@ sub apply_policy_engine {
             push @found, ['policy.binary', 'Binary payload forbidden by peer/hierarchy policy'];
         }
         for my $match (@found) {
-            push @matches, [@$match, $mode] unless $seen{"$match->[0]\0$mode"}++;
+            # A local rejection hook can suppress one limit but not another.
+            my $key = "$match->[0]\0$mode";
+            $key .= "\0$match->[1]" if $mode eq 'reject';
+            push @matches, [@$match, $mode] unless $seen{$key}++;
         }
     }
     return '' unless @matches;
