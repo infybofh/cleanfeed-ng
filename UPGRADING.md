@@ -65,6 +65,10 @@ version, and run `cleanfeed-admin.pl --check-config`.
   numbered back-reference (`\1`, `\g{1}`): cleanfeed joins and wraps the
   rules, so the number points at another group. Use `\g{-1}` or a named
   group.
+- A `cleanfeed.local` that fails validation is no longer used: the
+  previous settings stay in effect after a reload, the built-in ones at the
+  first load, and news.notice says `Configuration validation failed`. Check
+  the log after every reload; before, the rejected values were used.
 - `badurls_tool/badurl.py` writes host rules that end where the host ends:
   `example.com` no longer matches `example.community` or
   `example.com.other.net`. It still matches `notexample.com` and a path on

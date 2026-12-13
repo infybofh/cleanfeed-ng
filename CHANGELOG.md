@@ -50,6 +50,13 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).
 
+- A `cleanfeed.local` that failed validation stayed in effect, values it
+  set before failing to load were applied, and a `local_config()` that
+  died reached the load guard, while the log said that built-in or
+  previous settings were in use. Now any failure leaves the previous
+  settings, restricted groups, policy tables and hooks in effect (the
+  built-in ones at the first load).
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only

@@ -147,6 +147,11 @@ $INN_Dontrejectfiltered = 'unknown';
 
 # default configuration
 sub get_config {
+    # The settings in effect now (none at the first load): a cleanfeed.local
+    # that fails to load or to validate leaves them in effect.
+    my %prev_config = %config;
+    my %prev_restricted = %Restricted_Groups;
+
     %config = (
     verbose => 1,           # verbose rejection reasons in news.notice/logfile?
     aggressive => 1,            # set to 0 if your lawyers are paranoid
@@ -515,6 +520,8 @@ sub get_config {
         'de.alt.dateien' => '^de\.alt\.dateien',
         sdnet   => '^sdnet\.',  # Requested by William Kronert
     );
+    my %builtin_config = %config;
+    my %builtin_restricted = %Restricted_Groups;
 
     # Load up the external config file
     my $local_file = "$config_dir/cleanfeed.local";
@@ -553,8 +560,10 @@ sub get_config {
             if ($@) {
                 slog('E', "Cannot load $local_file: $@");
                 $Local_Conf_Err = 1;
+            } elsif (defined &local_config and not eval { local_config(); 1 }) {
+                slog('E', "local_config() in $local_file failed: $@");
+                $Local_Conf_Err = 1;
             } else {
-                local_config() if defined &local_config;
                 my $sha = config_input_sha(length $cf);
                 $Config_Input_Digest{'cleanfeed.local'} = $sha->add($cf)->digest if $sha;
                 $Local_Config_Loaded = 1;
@@ -567,14 +576,10 @@ sub get_config {
             slog('E', "Cannot open $local_file: $!");
             $Local_Conf_Err = 1;
         }
+        # A file that failed to load contributes no settings.
         if ($Local_Conf_Err) {
-            no strict 'refs';
-            %Peer_Policies = %old_peer_policies;
-            %Hierarchy_Policies = %old_hierarchy_policies;
-            for my $hook (@local_hooks) {
-                undef *{"main::$hook"};
-                *{"main::$hook"} = $old_hooks{$hook} if $old_hooks{$hook};
-            }
+            undef %config_local;
+            undef %config_append;
         }
 
         # config_local overrides the config settings
@@ -610,6 +615,22 @@ sub get_config {
     }
 
     validate_configuration() if $config{validate_config};
+
+    # A cleanfeed.local that failed to load or to validate leaves the
+    # previous settings, restricted groups, policy tables and hooks in effect,
+    # or the built-in ones at the first load, as the runtime warning says.
+    if ($Local_Conf_Err) {
+        no strict 'refs';
+        %config = %prev_config ? %prev_config : %builtin_config;
+        %Restricted_Groups = %prev_config ? %prev_restricted : %builtin_restricted;
+        %Peer_Policies = %old_peer_policies;
+        %Hierarchy_Policies = %old_hierarchy_policies;
+        for my $hook (@local_hooks) {
+            undef *{"main::$hook"};
+            *{"main::$hook"} = $old_hooks{$hook} if $old_hooks{$hook};
+        }
+        $Local_Config_Loaded = 0;
+    }
 
     # The deprecation warning is emitted with the one-time runtime banner.
     # During the initial Perl load INN::syslog may not yet be available.
