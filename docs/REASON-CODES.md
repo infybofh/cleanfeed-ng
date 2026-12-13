@@ -44,7 +44,7 @@ emitted by `policy_log_event()`.
 | `binary.base64` | `CF-BINARY-BASE64` | Base64 binary payload detected where binary content is not permitted. |
 | `binary.mime` | `CF-BINARY-MIME` | MIME binary payload detected where binary content is not permitted. |
 | `policy.binary` | `CF-POLICY-BINARY` | Effective peer/hierarchy policy forbids binary payload. |
-| `policy.size` | `CF-POLICY-SIZE` | Effective peer/hierarchy policy size limit was exceeded. |
+| `policy.size` | `CF-POLICY-SIZE` | Body bytes exceed the effective policy limit. Line endings count, NNTP dot stuffing and the terminator do not. |
 | `crosspost` | `CF-CROSSPOST` | Historical/general crosspost limit matched. |
 | `mime.multipart.boundary_missing` | `CF-MIME-BOUNDARY-MISSING` | Multipart Content-Type has no boundary parameter. |
 | `mime.multipart.boundary_not_found` | `CF-MIME-BOUNDARY-NOT-FOUND` | Declared boundary was not found in the bounded scan window. |
@@ -59,8 +59,8 @@ emitted by `policy_log_event()`.
 | `yenc.metadata.part_size` | `CF-YENC-PART-SIZE` | Multipart `=yend size` differs from the `=ypart` range beyond tolerance. |
 | `binary.image` | `CF-BINARY-IMAGE` | Image payload is misplaced outside an allowed binary/image distribution. |
 | `binary.byte_profile` | `CF-BINARY-BYTE-PROFILE` | Bounded sample has an unusually high non-printable-byte ratio. |
-| `structure.header_line` | `CF-HEADER-LINE-LONG` | Header line exceeds the configured limit. |
-| `structure.body_line` | `CF-BODY-LINE-LONG` | Body line exceeds the configured limit. |
+| `structure.header_line` | `CF-HEADER-LINE-LONG` | Header line exceeds the byte limit including the reconstructed `Field: ` prefix and excluding CRLF or LF. |
+| `structure.body_line` | `CF-BODY-LINE-LONG` | Body line exceeds the byte limit excluding CRLF or LF. |
 | `path.hop_count` | `CF-PATH-HOP-COUNT` | Too many Path hops. |
 | `path.empty_token` | `CF-PATH-EMPTY-TOKEN` | Malformed empty Path component; RFC 5536/5537 `!!` diag-match syntax is valid and is not reported. |
 | `path.token_length` | `CF-PATH-TOKEN-LENGTH` | Path component is too long. |
@@ -135,7 +135,7 @@ Historical Cleanfeed deliberately distinguishes three sets:
 
 - `grpcnt`: number of targets in `Newsgroups`;
 - `fupcnt`: number of **effective followup targets** — explicit `Followup-To`,
-  otherwise a copy of `Newsgroups`;
+  otherwise a copy of `Newsgroups`. `Followup-To: poster` requests a private reply and counts as zero public targets.
 - `grpfupcnt`: unique union of Newsgroups and effective followup targets.
 
 `maxgroups` and several historical crosspost checks intentionally use `fupcnt`;
