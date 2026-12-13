@@ -63,6 +63,12 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
   article counted as a binary. A header block that follows a line of
   ordinary text no longer counts as a part header.
 
+- A crosspost merged the hierarchy policies of all its groups into one,
+  so the last sorted group decided: a general policy applied for
+  `example.zulu` could lift the size or binary limit set for
+  `example.alpha`. Each destination group now keeps its own policy and
+  mode, and the strictest outcome wins.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only
