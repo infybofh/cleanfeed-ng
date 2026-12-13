@@ -50,6 +50,12 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).
 
+- A crosspost merged the hierarchy policies of all its groups into one,
+  so the last sorted group decided: a general policy applied for
+  `example.zulu` could lift the size or binary limit set for
+  `example.alpha`. Each destination group now keeps its own policy and
+  mode, and the strictest outcome wins.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only

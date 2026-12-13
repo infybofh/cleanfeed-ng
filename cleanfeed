@@ -3588,10 +3588,12 @@ sub binary_byte_profile_in_scope {
     # traffic and must never become a reject merely because mode=reject is set.
     if ($scope eq 'policy') {
         return 0 unless $config{policy_enabled};
-        my $policy = policy_for_article();
-        # A policy resolved to mode off is off for this check too.
-        return 0 if ($policy->{mode} || $config{policy_mode} || 'audit') eq 'off';
-        return defined($policy->{allow_binary}) && !$policy->{allow_binary};
+        # Any destination whose policy forbids binary data and is not off.
+        for my $policy (policies_for_article()) {
+            next if ($policy->{mode} || $config{policy_mode} || 'audit') eq 'off';
+            return 1 if defined($policy->{allow_binary}) && !$policy->{allow_binary};
+        }
+        return 0;
     }
 
     # Configuration validation should make this unreachable.  Fail closed with
@@ -3892,7 +3894,10 @@ sub policy_merge {
     return \%merged;
 }
 
-sub policy_for_article {
+# The effective policy of each destination group: the global defaults, the
+# peer policies, then the group's own hierarchy policies from the most
+# general to the most specific pattern.  Without groups, the peer policy.
+sub policies_for_article {
     my $policy = {
         mode => $config{policy_mode} || 'audit',
         max_bytes => $config{policy_default_max_bytes} || 0,
@@ -3903,42 +3908,63 @@ sub policy_for_article {
         next unless $peer =~ /$pattern/;
         $policy = policy_merge($policy, $Peer_Policies{$pattern});
     }
+    return ($policy) unless @groups;
+    my @hierarchy = sort { length($a) <=> length($b) || $a cmp $b } keys %Hierarchy_Policies;
+    my @policies;
     for my $group (@groups) {
-        for my $pattern (sort { length($a) <=> length($b) || $a cmp $b } keys %Hierarchy_Policies) {
+        my $group_policy = $policy;
+        for my $pattern (@hierarchy) {
             next unless $group =~ /$pattern/;
-            $policy = policy_merge($policy, $Hierarchy_Policies{$pattern});
+            $group_policy = policy_merge($group_policy, $Hierarchy_Policies{$pattern});
         }
+        push @policies, $group_policy;
     }
-    return $policy;
+    return @policies;
 }
 
+# The policy of the first destination group (or of the peer without groups).
+sub policy_for_article {
+    return (policies_for_article())[0];
+}
+
+# Every destination is checked against its own policy and mode; the
+# strictest outcome wins (reject, then quarantine, then audit).  A group's
+# mode never applies to another group's limit.
 sub apply_policy_engine {
-    my $policy = policy_for_article();
-    my @matches;
-    if ($policy->{max_bytes} && $state{article_bytes} > $policy->{max_bytes}) {
-        push @matches, ['policy.size', "Article size $state{article_bytes} exceeds policy limit $policy->{max_bytes}"];
-    }
-    if (defined $policy->{allow_binary} && !$policy->{allow_binary}) {
-        my $binary = is_binary();
-        push @matches, ['policy.binary', 'Binary payload forbidden by peer/hierarchy policy'] if $binary;
+    my %rank = (audit => 1, quarantine => 2, reject => 3);
+    my (@matches, %seen);
+    for my $policy (policies_for_article()) {
+        my $mode = $policy->{mode} || $config{policy_mode} || 'audit';
+        next unless $rank{$mode};
+        my @found;
+        if ($policy->{max_bytes} && $state{article_bytes} > $policy->{max_bytes}) {
+            push @found, ['policy.size', "Article size $state{article_bytes} exceeds policy limit $policy->{max_bytes}"];
+        }
+        if (defined $policy->{allow_binary} && !$policy->{allow_binary} && is_binary()) {
+            push @found, ['policy.binary', 'Binary payload forbidden by peer/hierarchy policy'];
+        }
+        for my $match (@found) {
+            push @matches, [@$match, $mode] unless $seen{"$match->[0]\0$mode"}++;
+        }
     }
     return '' unless @matches;
 
-    my $mode = $policy->{mode} || $config{policy_mode} || 'audit';
-    return '' if $mode eq 'off';
-    for my $match (@matches) {
-        my ($rule, $reason) = @$match;
-
+    my ($mode) = sort { $rank{$b} <=> $rank{$a} } map { $_->[2] } @matches;
+    if ($mode eq 'reject') {
         # reject() performs the definitive count and structured event for
         # reject mode.  Logging here as well produced duplicate events and the
         # second event lost the explicit rule, falling back to rule=other.
-        next if $mode eq 'reject';
-        policy_count($rule);
-        policy_log_event($mode, $rule, $reason) if $config{policy_log_matches};
-    }
-    if ($mode eq 'audit') {
-        $status{audited}++;
+        for my $match (grep { $_->[2] eq 'reject' } @matches) {
+            my ($rule, $reason) = @$match;
+            my $rej = reject($reason, $reason, $rule);
+            return $rej if defined $rej and $rej ne '';
+        }
         return '';
+    }
+    for my $match (@matches) {
+        my ($rule, $reason, $match_mode) = @$match;
+        policy_count($rule);
+        policy_log_event($match_mode, $rule, $reason) if $config{policy_log_matches};
     }
     if ($mode eq 'quarantine') {
         $status{quarantined}++;
@@ -3946,14 +3972,7 @@ sub apply_policy_engine {
         # Storage or routing decisions belong in INN feed configuration.
         return '';
     }
-    if ($mode eq 'reject') {
-        for my $match (@matches) {
-            my ($rule, $reason) = @$match;
-            my $rej = reject($reason, $reason, $rule);
-            return $rej if defined $rej and $rej ne '';
-        }
-        return '';
-    }
+    $status{audited}++;
     return '';
 }
 

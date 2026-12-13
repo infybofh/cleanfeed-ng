@@ -65,6 +65,16 @@ version, and run `cleanfeed-admin.pl --check-config`.
   numbered back-reference (`\1`, `\g{1}`): cleanfeed joins and wraps the
   rules, so the number points at another group. Use `\g{-1}` or a named
   group.
+- Peer and hierarchy policies are now applied per destination group: a
+  crosspost is checked against the policy of every group, each with its
+  own mode, and the strictest outcome wins (reject, then quarantine, then
+  audit). Before, the policies of all groups were merged in sorted order,
+  so a limit set for one group could be lifted by a general policy applied
+  again for another group. A crosspost to a group with a `reject` limit
+  can now be rejected where it was accepted before; a group in `audit`
+  mode never makes another group's limit reject. With
+  `binary_byte_profile_scope => 'policy'` the byte profile runs when any
+  destination forbids binary data under a mode other than off.
 - `badurls_tool/badurl.py` writes host rules that end where the host ends:
   `example.com` no longer matches `example.community` or
   `example.com.other.net`. It still matches `notexample.com` and a path on
