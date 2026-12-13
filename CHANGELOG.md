@@ -50,6 +50,11 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).
 
+- A `Content-Type` line quoted inside the text part of a real multipart
+  article (a pasted HTTP response) was read as a part header, so the
+  article counted as a binary. A part header now counts only right after
+  a boundary delimiter line, or at the start of a `message/*` body.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only

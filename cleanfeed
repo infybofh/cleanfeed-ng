@@ -2565,24 +2565,32 @@ sub external_regex_body {
 # $text (the line break before a Content-Type field).  Walks back line by
 # line, at most 30 lines and 4 kB like the 30 fields read after
 # Content-Type, and stops at the first line that is no header field or fold:
-# a blank line or a boundary delimiter.
+# a blank line or a boundary delimiter.  In list context it also says where
+# the header block starts: 'delim' after a line matching $delim_re (a
+# boundary delimiter), 'start' at the start of $text, 'other' after any
+# other line, 'limit' when the walk stopped at its bounds.
 sub mime_fields_before {
-    my ($text, $pos) = @_;
+    my ($text, $pos, $delim_re) = @_;
     my $floor = $pos > 4096 ? $pos - 4096 : 0;
     my ($end, @fields) = ($pos);
+    my $at = $end == 0 ? 'start' : 'limit';
     while (@fields < 30 and $end > $floor) {
         my $nl = rindex($text, "\n", $end - 1);
         last if $nl < $floor and $floor > 0;    # a cut line is no whole field
         my $start = $nl < 0 ? 0 : $nl + 1;
         my $line = substr($text, $start, $end - $start);
-        last unless $line =~ /\A(?:[!-9;-~]+:|[ \t])/;
+        unless ($line =~ /\A(?:[!-9;-~]+:|[ \t])/) {
+            $at = defined $delim_re && $line =~ $delim_re ? 'delim' : 'other';
+            last;
+        }
         unshift @fields, $line;
-        last if $nl < 0;
+        if ($nl < 0) { $at = 'start'; last }
         $end = $nl;
     }
     # A fold before the first field name belongs to a field not read.
     shift @fields while @fields and $fields[0] =~ /\A[ \t]/;
-    return @fields ? "\n" . join("\n", @fields) : '';
+    my $fields = @fields ? "\n" . join("\n", @fields) : '';
+    return wantarray ? ($fields, $at) : $fields;
 }
 
 sub binary_scan_body {
@@ -2752,6 +2760,23 @@ sub mime_binary_type {
     # attachment with a filename and a binary transfer encoding.  The image
     # exception needs every binary part to be an image: the first part
     # without an image extension ends the scan and its extension is kept.
+    # A part header starts right after a delimiter line of a declared
+    # boundary (or at the start of a message/* body).  A Content-Type line
+    # anywhere else is text, such as a header pasted into a text part.
+    # Without any declared delimiter in the window every such line counts.
+    my @boundaries;
+    while ($scan =~ /\bboundary\s*=\s*(?:"([^"\r\n]+)"|([^;\s"]+))/gi) {
+        push @boundaries, defined $1 ? $1 : $2;
+    }
+    my $top_boundary = mime_ct_params($top_ct)->{boundary};
+    unshift @boundaries, $top_boundary if defined $top_boundary and length $top_boundary;
+    my ($delim_re, $has_delims);
+    if (@boundaries) {
+        my $alt = join '|', map { quotemeta } @boundaries;
+        $delim_re = qr/\A--(?:$alt)(?:--)?[ \t]*\r?\z/;
+        $has_delims = $scan =~ /(?:\A|\n)--(?:$alt)(?:--)?[ \t]*\r?(?:\n|\z)/;
+    }
+    my $message_body = $top_ct =~ m{^\s*message/}i;
     my $part_type;
     while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:[!-9;-~]+:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*\r?\n){0,30}/ig) {
         my ($ct, $match, $match_start) = ($1, $&, $-[0]);
@@ -2759,7 +2784,9 @@ sub mime_binary_type {
         next unless $ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i;
         # The file name may be in any field of the part header, before or
         # after Content-Type: take the whole header block around it.
-        my $block = mime_fields_before($scan, $match_start) . $match;
+        my ($before, $at) = mime_fields_before($scan, $match_start, $delim_re);
+        next if $has_delims and not ($at eq 'delim' or ($at eq 'start' and $message_body));
+        my $block = $before . $match;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
         delete $state{file_extension};

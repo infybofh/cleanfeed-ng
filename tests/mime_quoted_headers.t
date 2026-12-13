@@ -1,0 +1,74 @@
+#!/usr/bin/perl
+# A Content-Type line quoted inside the text of a real multipart article is
+# text; part headers after a boundary delimiter still classify binaries.
+use strict;
+use warnings;
+use Test::More;
+use FindBin;
+
+BEGIN {
+    $ENV{CLEANFEED_CONFIG_DIR} = '';
+    package INN;
+    sub syslog { return 1 }
+    sub newsgroup { return '' }
+    sub addhist   { return 1 }
+    sub cancel    { return 1 }
+    sub filesfor  { return '' }
+    sub head      { return '' }
+}
+
+package main;
+our (%hdr, %state, %config, $body);
+do "$FindBin::Bin/../cleanfeed" or die "Cannot load cleanfeed: " . ($@ || $!);
+
+sub classify {
+    my ($ct, $text) = @_;
+    %hdr = (Newsgroups => 'comp.misc', 'Content-Type' => $ct, __BODY__ => $text);
+    %state = (lines => 20);
+    undef $body;
+    return is_binary();
+}
+
+my $snippet = "The server answered:\r\n\r\nHTTP/1.1 200 OK\r\n"
+    . "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}\r\n";
+
+is(classify('text/plain; charset=utf-8', $snippet), 0, 'plain article with the snippet');
+is(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n$snippet--b--\r\n"),
+    0, 'multipart text part with the snippet');
+is(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature"',
+        "--s\r\nContent-Type: text/plain\r\n\r\n$snippet--s\r\n"
+        . "Content-Type: application/pgp-signature; name=\"signature.asc\"\r\n\r\n"
+        . "-----BEGIN PGP SIGNATURE-----\r\nx\r\n-----END PGP SIGNATURE-----\r\n--s--\r\n"),
+    0, 'signed text with the snippet');
+is(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Type: text/plain\r\n\r\nquoted part header:\r\n"
+        . "Content-Type: application/zip; name=\"x.zip\"\r\nContent-Transfer-Encoding: base64\r\n\r\n--b--\r\n"),
+    0, 'a quoted part header after other text');
+
+like(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Type: text/plain\r\n\r\nsee attachment\r\n"
+        . "--b\r\nContent-Type: application/octet-stream; name=\"x.bin\"\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--b--\r\n"),
+    qr/MIME binary part/, 'a real binary part');
+like(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Disposition: attachment; filename=\"x.bin\"\r\n"
+        . "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n--b--\r\n"),
+    qr/MIME binary part/, 'a real binary part with a field before Content-Type');
+like(classify('multipart/mixed; boundary=outer',
+        "--outer\r\nContent-Type: multipart/mixed; boundary=\"inner\"\r\n\r\n"
+        . "--inner\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+        . "--inner\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--inner--\r\n--outer--\r\n"),
+    qr/MIME binary part/, 'a binary part in a nested multipart');
+like(classify('message/rfc822',
+        "Content-Type: application/pdf; name=\"a.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERg==\r\n"),
+    qr/MIME binary part/, 'a message/rfc822 body that starts with a binary header');
+like(classify('multipart/mixed; boundary="missing"',
+        "Content-Type: application/octet-stream; name=\"x.bin\"\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\nQUJDRA==\r\n"),
+    qr/MIME binary part/, 'without any delimiter every Content-Type still counts');
+like(classify('multipart/mixed; boundary="b"',
+        "--b\nContent-Type: image/jpeg; name=\"a.jpg\"\n\n/9j/\n--b\nContent-Type: application/x-msdownload; name=\"b.exe\"\n\nTVo=\n--b--\n"),
+    qr/MIME binary part/, 'LF line ends');
+
+done_testing();
