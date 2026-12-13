@@ -81,6 +81,11 @@ version, and run `cleanfeed-admin.pl --check-config`.
   mode never makes another group's limit reject. With
   `binary_byte_profile_scope => 'policy'` the byte profile runs when any
   destination forbids binary data under a mode other than off.
+- A `cleanfeed.local` that fails validation is no longer used: the
+  previous settings stay in effect after a reload, the built-in ones at the
+  first load, and cleanfeed logs `Configuration validation failed` as an
+  error. Check the log after every reload; before, the rejected values
+  were used.
 - `badurls_tool/badurl.py` writes host rules that end where the host ends:
   `example.com` no longer matches `example.community` or
   `example.com.other.net`. It still matches `notexample.com` and a path on
