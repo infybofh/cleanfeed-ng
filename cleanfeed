@@ -2562,22 +2562,25 @@ sub external_regex_body {
 }
 
 # The header fields of the same MIME part that precede position $pos of
-# $text (the line break before a Content-Type field).  Reads back at most
-# 8 kB and stops at the first line that is no header field or fold: a blank
-# line or a boundary delimiter.
+# $text (the line break before a Content-Type field).  Walks back line by
+# line, at most 30 lines and 4 kB like the 30 fields read after
+# Content-Type, and stops at the first line that is no header field or fold:
+# a blank line or a boundary delimiter.
 sub mime_fields_before {
     my ($text, $pos) = @_;
-    my $from = $pos > 8192 ? $pos - 8192 : 0;
-    my @lines = split /\n/, substr($text, $from, $pos - $from), -1;
-    shift @lines if $from > 0;    # a cut first line is no whole field
-    my @fields;
-    while (@lines) {
-        my $line = $lines[-1];
+    my $floor = $pos > 4096 ? $pos - 4096 : 0;
+    my ($end, @fields) = ($pos);
+    while (@fields < 30 and $end > $floor) {
+        my $nl = rindex($text, "\n", $end - 1);
+        last if $nl < $floor and $floor > 0;    # a cut line is no whole field
+        my $start = $nl < 0 ? 0 : $nl + 1;
+        my $line = substr($text, $start, $end - $start);
         last unless $line =~ /\A(?:[!-9;-~]+:|[ \t])/;
-        unshift @fields, pop @lines;
+        unshift @fields, $line;
+        last if $nl < 0;
+        $end = $nl;
     }
-    return '' unless @fields;
-    # A fold before the first field name belongs to a field outside the window.
+    # A fold before the first field name belongs to a field not read.
     shift @fields while @fields and $fields[0] =~ /\A[ \t]/;
     return @fields ? "\n" . join("\n", @fields) : '';
 }
@@ -2751,12 +2754,12 @@ sub mime_binary_type {
     # without an image extension ends the scan and its extension is kept.
     my $part_type;
     while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:[!-9;-~]+:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*\r?\n){0,30}/ig) {
-        my $ct = $1;
-        # The file name may be in any field of the part header, before or
-        # after Content-Type: take the whole header block around it.
-        my $block = mime_fields_before($scan, $-[0]) . $&;
+        my ($ct, $match, $match_start) = ($1, $&, $-[0]);
         next if $ct =~ m{^\s*(?:text|message)/}i;
         next unless $ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i;
+        # The file name may be in any field of the part header, before or
+        # after Content-Type: take the whole header block around it.
+        my $block = mime_fields_before($scan, $match_start) . $match;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
         delete $state{file_extension};

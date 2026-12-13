@@ -209,16 +209,18 @@ def RegexSafe(regex):
 
 # cleanfeed matches "http://", "https://" or "www." and then any non-space
 # text before each rule, so a bare host would also match inside a longer host
-# name (example.com in notexample.com) or in another site's path.  A host
-# rule therefore starts right after the scheme or "www." (with an optional
-# "www." of its own, which the default extraction regex leaves out).
-HOST_START = r'(?:(?<=//)|(?<=www\.))(?:www\.)?'
+# name (example.com in notexample.com), in another site's path, or as the
+# start of another domain (example.com in example.community).  A host rule
+# therefore starts right after the scheme or "www.", where it also takes the
+# host's subdomains (www. and cdn. as before), and ends where the host ends.
+HOST_START = r'(?:(?<=//)|(?<=www\.))(?:[\w\-]+\.)*'
+HOST_END = r'(?![\w\-]|\.[\w\-])'
 
 
 def HostRule(hit):
-    """Anchor an escaped host name to the start of the URL's host."""
+    """Anchor an escaped host name to the URL's host and its subdomains."""
     if re.match(r'^[\w\\.\-]+$', hit):
-        return HOST_START + hit
+        return HOST_START + hit + HOST_END
     return hit
 
 

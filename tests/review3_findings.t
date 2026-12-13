@@ -135,6 +135,17 @@ sub run_article {
     ok(!is_image_extension($ext), 'F2: a program named before Content-Type is no image');
 }
 
+# F2 (round 1): the look back over a part header is bounded, so a long run
+# of header-like lines costs at most 30 lines per Content-Type.
+{
+    my $text = "--x\n" . ("X-Filler: a\n" x 100);
+    my $back = mime_fields_before($text . "Content-Type: image/x\n", length($text) - 1);
+    my $lines = () = $back =~ /\n/g;
+    ok($lines <= 30, "F2: at most 30 header lines are read back (got $lines)");
+    like(mime_fields_before("--x\nContent-Disposition: attachment; filename=\"a.jpg\"\nContent-Type: image/jpeg\n", 46),
+        qr/filename="a\.jpg"/, 'F2: the field right before Content-Type is read back');
+}
+
 # F3: nested multipart parts keep their own headers.
 {
     my $nested = sub {
@@ -375,11 +386,18 @@ $config_dir = '';
     like("https://www.legitimate-host.example/promo/campaign-4711?x=1", $path, 'F19: the path with a query');
     unlike("https://legitimate-host.example/promo/campaign-47110", $path, 'F19: a longer path is no match');
 
-    my ($host_start) = slurp("$root/badurls_tool/badurl.py") =~ /^HOST_START = r'([^']+)'/m;
-    ok(defined $host_start, 'F19: the generator host anchor is found');
-    my $gen = qr/$HTTP\S*(${host_start}spam\.example)/i;
+    my $py = slurp("$root/badurls_tool/badurl.py");
+    my ($host_start) = $py =~ /^HOST_START = r'([^']+)'/m;
+    my ($host_end) = $py =~ /^HOST_END = r'([^']+)'/m;
+    ok(defined $host_start && defined $host_end, 'F19: the generator host anchors are found');
+    my $gen = qr/$HTTP\S*(${host_start}spam\.example$host_end)/i;
     like("https://www.spam.example/x", $gen, 'F19: generated rule matches its host');
+    like("https://cdn.spam.example:8080/x", $gen, 'F19: generated rule matches a subdomain');
+    like("see https://spam.example\r\n", $gen, 'F19: generated rule matches before CRLF');
     unlike("https://notspam.example/x", $gen, 'F19: generated rule skips a longer host');
+    unlike("https://spam.example.org/x", $gen, 'F19: generated rule skips another domain');
+    unlike("https://spam.examples/x", $gen, 'F19: generated rule skips a longer label');
+    unlike("https://other.example/spam.example", $gen, 'F19: generated rule skips a path');
 }
 
 # F20: the bad_body sample sentence matches a CRLF line of its own.

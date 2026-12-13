@@ -28,7 +28,9 @@ look_in_headers = False
 #regex = '^Path: .*(?:!([\w\-]+(\.[\w\-]+)+)+)'
 #regex = '^From: .*?([\w\._%+-]+\@[\w\.\-]+)'
 #regex = '^Subject: \s*(?:Re:\s*)?([\x20-\x7e]+)'
-regex = r'(?:https?://(?:www\.)?|www\.)([\w.\-]{6,70})'
+# 253 is the longest host name: a host cut short would never match the rule
+# made from it, which ends where the host ends.
+regex = r'(?:https?://(?:www\.)?|www\.)([\w.\-]{6,253})'
 
 # The threshold at which we consider a URL to be excessive and blacklist it.
 threshold = 500
