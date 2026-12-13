@@ -151,6 +151,8 @@ sub get_config {
     # that fails to load or to validate leaves them in effect.
     my %prev_config = %config;
     my %prev_restricted = %Restricted_Groups;
+    my $prev_local_digest = $Config_Input_Digest{'cleanfeed.local'};
+    my $prev_study_configured = $Study_Max_Lines_Configured;
 
     %config = (
     verbose => 1,           # verbose rejection reasons in news.notice/logfile?
@@ -630,6 +632,13 @@ sub get_config {
             *{"main::$hook"} = $old_hooks{$hook} if $old_hooks{$hook};
         }
         $Local_Config_Loaded = 0;
+        # The configuration fingerprint describes the settings in effect.
+        if (%prev_config and defined $prev_local_digest) {
+            $Config_Input_Digest{'cleanfeed.local'} = $prev_local_digest;
+        } else {
+            delete $Config_Input_Digest{'cleanfeed.local'};
+        }
+        $Study_Max_Lines_Configured = %prev_config ? $prev_study_configured : 0;
     }
 
     # The deprecation warning is emitted with the one-time runtime banner.
@@ -1294,8 +1303,8 @@ sub runtime_warnings {
 
     push @warnings, {
         key => 'cleanfeed_local',
-        log => 'WARNING cleanfeed.local failed to load; built-in or previous valid settings are in use',
-        text => 'cleanfeed.local failed to load; built-in or previous valid settings are in use.',
+        log => 'WARNING cleanfeed.local failed to load or validate; built-in or previous valid settings are in use',
+        text => 'cleanfeed.local failed to load or validate; built-in or previous valid settings are in use.',
     } if $Local_Conf_Err;
 
     push @warnings, {

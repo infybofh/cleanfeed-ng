@@ -16,7 +16,7 @@ BEGIN {
 }
 package main;
 our (@Logged, %config, %Restricted_Groups, %Peer_Policies, %Hierarchy_Policies,
-     $config_dir, $Local_Conf_Err, $Local_Config_Loaded);
+     $config_dir, $Local_Conf_Err, $Local_Config_Loaded, %Config_Input_Digest);
 do "$FindBin::Bin/../cleanfeed" or die "Cannot load cleanfeed: $@ $!";
 
 my $dir = tempdir(CLEANUP => 1);
@@ -49,6 +49,7 @@ sub local_filter_last { return 'good hook' }
 CF
 get_config();
 is($Local_Conf_Err, 0, 'a valid file loads');
+my $valid_digest = $Config_Input_Digest{'cleanfeed.local'};
 is($config{maxgroups}, 20, 'its setting is used');
 ok(exists $Restricted_Groups{local}, 'its restricted group is used');
 
@@ -69,6 +70,8 @@ ok(exists $Peer_Policies{'^good\.peer$'} && !exists $Peer_Policies{'^bad\.peer$'
     'invalid reload: the previous policy table');
 is(local_filter_last(), 'good hook', 'invalid reload: the previous hook');
 is($Local_Config_Loaded, 0, 'invalid reload: the file counts as not loaded');
+is($Config_Input_Digest{'cleanfeed.local'}, $valid_digest,
+    'invalid reload: the fingerprint input is the valid file');
 
 # A file that dies after setting values contributes none of them.
 local_file(<<'CF');
@@ -78,6 +81,8 @@ CF
 get_config();
 is($Local_Conf_Err, 1, 'a dying file is reported');
 is($config{maxgroups}, 20, 'a dying file: the previous maxgroups');
+is($Config_Input_Digest{'cleanfeed.local'}, $valid_digest,
+    'a dying file: the fingerprint input is the valid file');
 
 # local_config() that dies is caught and reported.
 local_file(<<'CF');
