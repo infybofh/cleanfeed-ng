@@ -257,16 +257,17 @@ get_config();
     quiet_config();
     $config{do_phr} = 1;
     $config{phr_aggressive} = 1;
-    $config{flood_groups} = '^misc\.flood\.test$';
+    # The same group as F8: group classes compile flood_groups once (/o).
+    $config{flood_groups} = '^misc\.flood\.example$';
     $config{phr_exempt} = '^inj1\.example$';
     clear_group_class_cache();
     $PHRhistory = Cleanfeed::RateLimit->new();
     $PHRhistory->init(2, 80, 3600);
-    @v = map { run_article(Newsgroups => 'misc.flood.test',
+    @v = map { run_article(Newsgroups => 'misc.flood.example',
             Path => 'hub.example!relay.example!inj1.example!not-for-mail',
             __BODY__ => "phr body $_\r\n") } 1 .. 3;
     is_deeply([ map { $_ ne '' ? 1 : 0 } @v ], [ 0, 0, 0 ], 'F9: phr_exempt covers the Path key');
-    @v = map { run_article(Newsgroups => 'misc.flood.test',
+    @v = map { run_article(Newsgroups => 'misc.flood.example',
             Path => 'hub.example!relay.example!inj2.example!not-for-mail',
             __BODY__ => "phr other $_\r\n") } 1 .. 3;
     is_deeply([ map { $_ ne '' ? 1 : 0 } @v ], [ 0, 0, 1 ], 'F9: another Path host still trips PHR');
