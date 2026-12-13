@@ -53,7 +53,7 @@ def scan(expected):
     b.ProcessLogfiles()
     assert dict(b.DB_Read()) == expected, b.DB_Read()
     rules = [s for s in Path('output').read_text().splitlines() if s and not s.startswith('#')]
-    assert sorted(rules) == sorted(b.RegexSafe(key) for key in expected), rules
+    assert sorted(rules) == sorted(b.HostRule(b.RegexSafe(key)) for key in expected), rules
 scan({'old.example': 2})
 b.utcnow = lambda: '2026-03-01 00:00:00'
 b.hours_ago = lambda hours: '2026-02-01 00:00:00'
