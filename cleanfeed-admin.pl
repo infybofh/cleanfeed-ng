@@ -88,7 +88,7 @@ if ($article) {
   push @m,'CF-BINARY-UUENCODE' if $body =~ /(?:^|\n)[ \t]*begin[ \t]+[0-7]{3,4}[ \t]+\S+/i;
   push @m,'CF-BINARY-MIME' if ($h{'Content-Type'}||'') =~ m{^(?:application|audio|video|image|model|font)/}i;
   push @m,'CF-MIME-BOUNDARY-MISSING' if ($h{'Content-Type'}||'') =~ /^multipart\//i && ($h{'Content-Type'}||'') !~ /boundary\s*=/i;
-  my $max=0; for(split(/\n/,$body,-1)){ $max=length($_) if length($_)>$max; } push @m,'CF-BODY-LINE-LONG' if $max>1048576;
+  my $max=0; for(split(/\r?\n/,$body,-1)){ $max=length($_) if length($_)>$max; } push @m,'CF-BODY-LINE-LONG' if $max>1048576;
   my @path_raw=split(/!/,$h{Path}||'',-1); my @path; my $bad_empty=0;
   for my $i (0..$#path_raw) {
     if ($path_raw[$i] eq '') {

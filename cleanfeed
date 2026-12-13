@@ -1418,6 +1418,17 @@ sub filter_art {
     $status{articles}++;
     $timer{articles}++ if $config{timer_info};
 
+    # innd supplies wire format. Its line count excludes the terminating
+    # dot, unlike an already decoded body ending in a literal dot line.
+    # Keep the caller's original scalar intact when returning from the hook.
+    local $hdr{__BODY__} = $hdr{__BODY__};
+    if (defined $hdr{__LINES__} and defined $hdr{__BODY__}
+            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/
+            and ($hdr{__BODY__} =~ tr/\n//) == $hdr{__LINES__} + 1) {
+        substr($hdr{__BODY__}, -3) = '';
+        $hdr{__BODY__} =~ s/^\.(?=\.)//mg;
+    }
+
     # count the lines in the article - late-model INN does this for us.
     if (defined $hdr{__LINES__}) {
         $state{lines} = $hdr{__LINES__};
@@ -1486,7 +1497,7 @@ sub filter_art {
     $state{grpcnt} = scalar @groups;
     $state{fupcnt} = scalar @followups;
     $state{grpfupcnt} = scalar @grpfup;
-    $state{article_bytes} = length($hdr{__BODY__} || '');
+    $state{article_bytes} = length($hdr{__BODY__} // '');
     $state{peer} = policy_peer_identity();
 
     # Historical Cleanfeed bypass: mailing.* and linux.* (plus local additions)
@@ -1936,7 +1947,9 @@ sub filter_art {
                 $mbody =~ s/\r{3}.*$//mg;
                 $mbody =~ s/$hws+$//;
                 $mbody =~ s/^[^\n]*\Z//m if $state{lines} > 5;
-                $mbody =~ tr/a-z0-9//cd;
+                # Preserve non-ASCII bytes so distinct UTF-8 posts don't
+                # collapse onto a shared ASCII word.
+                $mbody =~ tr/a-z0-9\x80-\xff//cd;
             }
             if ($MD5history->add(md5_hex($mbody || $hdr{__BODY__}))) {
                 my $rej = reject('EMP duplicate detected by MD5 fingerprint', 'EMP (md5)', 'emp.md5');
@@ -2292,11 +2305,11 @@ sub filter_art {
             # Check messages for high ratios of upper case and urls.
             if ($config{do_ratio_scoring} and not $gr{ratio}
             and $state{lines} < 4000 and not is_binary()
-            and not $hdr{'Content-Transfer-Encoding'} =~ /base64/
+            and not $hdr{'Content-Transfer-Encoding'} =~ /base64/i
             and not $state{charset} =~ /big5|iso-2022|koi8-r/) {
                 $fuzzy = $hdr{__BODY__};
-                $state{urlcount} = $fuzzy =~ s/http:\/\/www\.\S+//g;       # Strip urls
-                $state{urlcount} += $fuzzy =~ s/$HTTP\S+//g;   # Strip urls
+                $state{urlcount} = $fuzzy =~ s/http:\/\/www\.\S+//gi;       # Strip urls
+                $state{urlcount} += $fuzzy =~ s/$HTTP\S+//gi;   # Strip urls
                 $state{nonasc} += $fuzzy =~ s/[\x80-\xFF]//g; # Strip non-ascii
                 $fuzzy =~ s/[\-=]{5,}//g;           # Strip horizontal rules
                 $fuzzy =~ s/[a-zA-Z]{20,}//g;       # Strip long char strings
@@ -3799,8 +3812,10 @@ sub apply_finding_set {
 }
 
 sub line_exceeds_limit {
-    my ($text, $limit) = @_;
-    return 0 if !$limit || !defined($text) || $text eq '';
+    my ($text, $limit, $prefix) = @_;
+    return 0 if !$limit || !defined($text);
+    $prefix ||= 0;
+    return 0 if length($text) + $prefix <= $limit;
 
     # index() walks the original scalar without allocating one scalar per line.
     # Return immediately on the first violation; the caller only needs a yes/no
@@ -3809,9 +3824,12 @@ sub line_exceeds_limit {
     while (1) {
         my $newline = index($text, "\n", $line_start);
         if ($newline < 0) {
-            return length($text) - $line_start > $limit;
+            return $prefix + length($text) - $line_start > $limit;
         }
-        return 1 if $newline - $line_start > $limit;
+        my $bytes = $prefix + $newline - $line_start;
+        $bytes-- if $newline > $line_start and substr($text, $newline - 1, 1) eq "\r";
+        return 1 if $bytes > $limit;
+        $prefix = 0;
         $line_start = $newline + 1;
     }
 }
@@ -3827,7 +3845,8 @@ sub header_line_exceeds_limit {
         next if $key =~ /\A__.*__\z/;
         my $value = $hdr{$key};
         next if !defined($value);
-        return 1 if line_exceeds_limit($value, $limit);
+        # Reconstruct "Field: " on the first physical line only.
+        return 1 if line_exceeds_limit($value, $limit, length($key) + 2);
     }
     return 0;
 }

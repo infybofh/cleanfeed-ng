@@ -375,4 +375,25 @@ t_run TestHeaderZeroEmptyMissing => sub {
     $s->assert_filter_healthy;
 };
 
+# innd delivers a dot-stuffed body with a terminating dot line. Neither
+# transport detail belongs in article size, line length or URL scoring.
+t_run TestWireBody => sub {
+    my $s = new_site(local_config => with_config(
+        'policy_enabled => 1', "policy_mode => 'reject'", 'policy_default_max_bytes => 40',
+        'do_scoring_filter => 1'));
+    for my $case (
+        ["a" x 38 . "\r\n", ''],
+        ["." . "a" x 37 . "\r\n", ''],
+        ["a" x 39 . "\r\n", 'CF-POLICY-SIZE'],
+        ["http://example.invalid/x\r\n", 'CF-SCORING'],
+    ) {
+        my ($body, $rule) = @$case;
+        my $id = msg_id();
+        my $art = build_article($id, 'comp.misc', 'CHECK THIS LINK', [], $body);
+        if ($rule) { $s->assert_rejected($id, $art, $rule) }
+        else       { $s->assert_accepted($id, $art) }
+    }
+    $s->assert_filter_healthy;
+};
+
 done_testing();
