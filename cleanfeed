@@ -2209,11 +2209,11 @@ sub filter_art {
                 if ($url_body =~ /$HTTP/io) {
                     if ($Bad_URL) {
                         $score .= "!" x $config{'bad_url_score'} . 'bad_url'
-                            if $url_body =~ $Bad_URL_RE;
+                            if url_rules_match($url_body, $Bad_URL_RE);
                     };
                     if ($Bad_URL_Central) {
                         $score .= "!" x $config{'bad_url_score'} . 'bad_url_cen'
-                            if $url_body =~ $Bad_URL_Central_RE;
+                            if url_rules_match($url_body, $Bad_URL_Central_RE);
                     };
                 };
             };
@@ -5010,11 +5010,33 @@ sub read_hashes {
     load_external_regex('bad_from', 'Bad_From', 'Bad_From_RE', sub { qr/($_[0])/i });
     load_external_regex('bad_subject', 'Bad_Subject', 'Bad_Subject_RE', sub { qr/($_[0])/i });
     load_external_regex('bad_body', 'Bad_Body', 'Bad_Body_RE', sub { qr/($_[0])/i });
-    load_external_regex('bad_url', 'Bad_URL', 'Bad_URL_RE', sub { qr/$HTTP\S*($_[0])/i });
-    load_external_regex('bad_url_central', 'Bad_URL_Central', 'Bad_URL_Central_RE', sub { qr/$HTTP\S*($_[0])/i });
+    # The URL lists are compiled for url_rules_match(), which finds the URL
+    # starts itself.
+    load_external_regex('bad_url', 'Bad_URL', 'Bad_URL_RE', sub { qr/\G\S*?($_[0])/i });
+    load_external_regex('bad_url_central', 'Bad_URL_Central', 'Bad_URL_Central_RE', sub { qr/\G\S*?($_[0])/i });
     update_bad_file_mtimes($mtimes_before);
     update_config_fingerprint() if $config{config_fingerprint_enabled};
 };
+
+# True when a bad_url rule matches after "http://", "https://" or "www."
+# and any non-space text, as /$HTTP\S*(rules)/i would, in linear time.  $re
+# is /\G\S*?(rules)/i.  The one regex was quadratic on a long line without
+# spaces (such as "www." repeated): every URL start in the line scanned the
+# rest of it again.  The first URL start of a run of non-space characters
+# reaches every position a later one does, so after it fails the search
+# goes on after the run.
+sub url_rules_match {
+    my ($text, $re) = @_;
+    return 0 unless $re;
+    pos($text) = 0;
+    while ($text =~ /$HTTP/gio) {
+        my $after = pos($text);
+        return 1 if $text =~ /$re/g;
+        pos($text) = $after;
+        $text =~ /\G\S*/g;
+    }
+    return 0;
+}
 
 sub load_external_regex {
     my ($file, $text_name, $compiled_name, $builder) = @_;

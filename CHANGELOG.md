@@ -50,6 +50,11 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 - The header look-back added for image names is bounded to 30 lines and
   4 kB and runs only for binary media types (review round 1).
 
+- With a `bad_url` or `bad_url_central` list loaded, a long body line
+  without spaces (such as `www.` repeated) took quadratic time: more than
+  20 seconds for 64 kB inside innd. The lists are now matched in linear
+  time with the same decisions.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only

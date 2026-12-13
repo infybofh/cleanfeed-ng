@@ -693,7 +693,7 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
 
     {
         local $Bad_URL = 'spam-late\.example';
-        local $Bad_URL_RE = qr/$HTTP\S*(spam-late\.example)/i;
+        local $Bad_URL_RE = qr/\G\S*?(spam-late\.example)/i;
         local $Bad_URL_Central = '';
         local $Bad_URL_Central_RE = undef;
 
@@ -717,7 +717,7 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
         local $Bad_URL = '';
         local $Bad_URL_RE = undef;
         local $Bad_URL_Central = 'spam-late\.example';
-        local $Bad_URL_Central_RE = qr/$HTTP\S*(spam-late\.example)/i;
+        local $Bad_URL_Central_RE = qr/\G\S*?(spam-late\.example)/i;
 
         %hdr = (
             From => 'poster@example.invalid',
