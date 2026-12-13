@@ -2565,24 +2565,33 @@ sub external_regex_body {
 # $text (the line break before a Content-Type field).  Walks back line by
 # line, at most 30 lines and 4 kB like the 30 fields read after
 # Content-Type, and stops at the first line that is no header field or fold:
-# a blank line or a boundary delimiter.
+# a blank line or a boundary delimiter.  In list context it also returns
+# whether the block follows a line of ordinary text: a line that is not
+# blank, holds no colon and does not look like a boundary delimiter ("--"
+# and a non-space).  Such a block is text, such as a pasted HTTP response
+# after its status line.
 sub mime_fields_before {
     my ($text, $pos) = @_;
     my $floor = $pos > 4096 ? $pos - 4096 : 0;
     my ($end, @fields) = ($pos);
+    my $after_text = 0;
     while (@fields < 30 and $end > $floor) {
         my $nl = rindex($text, "\n", $end - 1);
         last if $nl < $floor and $floor > 0;    # a cut line is no whole field
         my $start = $nl < 0 ? 0 : $nl + 1;
         my $line = substr($text, $start, $end - $start);
-        last unless $line =~ /\A(?:[!-9;-~]+:|[ \t])/;
+        unless ($line =~ /\A(?:[!-9;-~]+:|[ \t])/) {
+            $after_text = 1 if $line =~ /\S/ and $line !~ /:/ and $line !~ /\A--\S/;
+            last;
+        }
         unshift @fields, $line;
         last if $nl < 0;
         $end = $nl;
     }
     # A fold before the first field name belongs to a field not read.
     shift @fields while @fields and $fields[0] =~ /\A[ \t]/;
-    return @fields ? "\n" . join("\n", @fields) : '';
+    my $fields = @fields ? "\n" . join("\n", @fields) : '';
+    return wantarray ? ($fields, $after_text) : $fields;
 }
 
 sub binary_scan_body {
@@ -2752,6 +2761,15 @@ sub mime_binary_type {
     # attachment with a filename and a binary transfer encoding.  The image
     # exception needs every binary part to be an image: the first part
     # without an image extension ends the scan and its extension is kept.
+    # A header block glued to a line of ordinary text is text, such as an
+    # HTTP response pasted into a text part.  Blocks after a delimiter, a
+    # blank line or the start of the body still count, and so do blocks
+    # longer than the look-back.  In a scan window that joins the head and
+    # the tail of a large body every block counts: lines next to the join
+    # are cut.
+    my $raw_length = defined $hdr{__BODY__} ? length $hdr{__BODY__} : 0;
+    my $window_cut = $raw_length > ($config{binary_scan_bytes} || 262144)
+        + ($config{binary_scan_tail_bytes} || 16384);
     my $part_type;
     while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:[!-9;-~]+:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*\r?\n){0,30}/ig) {
         my ($ct, $match, $match_start) = ($1, $&, $-[0]);
@@ -2759,7 +2777,9 @@ sub mime_binary_type {
         next unless $ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i;
         # The file name may be in any field of the part header, before or
         # after Content-Type: take the whole header block around it.
-        my $block = mime_fields_before($scan, $match_start) . $match;
+        my ($before, $after_text) = mime_fields_before($scan, $match_start);
+        next if $after_text and not $window_cut;
+        my $block = $before . $match;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
         delete $state{file_extension};

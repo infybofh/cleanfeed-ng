@@ -58,6 +58,11 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
   so the closing quote was escaped and the audit analyzer lost the
   reason.
 
+- A `Content-Type` line quoted inside the text part of a real multipart
+  article (a pasted HTTP response) was read as a part header, so the
+  article counted as a binary. A header block that follows a line of
+  ordinary text no longer counts as a part header.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only
