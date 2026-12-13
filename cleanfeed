@@ -2022,18 +2022,18 @@ sub filter_art {
                     }
                 }
             } elsif ($config{phr_aggressive}) {
-                my $server;
-                $server = lc "$hdr{Path}";
-                $server =~ s/(![^\.]+)+$//; # Strip right-most non-FQDN's
-                my $exc_count = ($server =~ tr/!//); # Count Path entries
-                # We (probably) don't want to filter our immediate peers.
-                if ($exc_count > 1) {
-                    $server =~ s/.*!//; # Strip all but the right-most entry.
-                    # A bare .POSTED marker is no source; never share its key.
-                    # phr_exempt applies to this key as to a posting host.
+                my $server = lc "$hdr{Path}";
+                # An isolated !! is a diagnostic separator, not another hop.
+                my ($hops) = path_sanity_components($server);
+                pop @$hops while @$hops and $hops->[-1] !~ /\./;
+                if (@$hops > 2) {
+                    $server = $hops->[-1];
+                    # Keep the history key and existing decorated exemptions.
+                    (my $source = $server) =~ s/^\.posted\.//;
                     if ($server ne '' and $server ne '.posted'
                             and not ($config{phr_exempt}
-                                and $server =~ /(?:$config{phr_exempt})/o)
+                                and ($server =~ /(?:$config{phr_exempt})/o
+                                    or $source =~ /(?:$config{phr_exempt})/o))
                             and $PHRhistory->add("$server")) {
                         my $rej = reject('EMP Path/high-risk-group threshold exceeded', 'EMP (phr)', 'emp.phr');
                         return $rej if defined $rej and $rej ne '';
@@ -3111,7 +3111,7 @@ sub is_binary {
 sub first_path_host{
     local $_ = shift;
     s/(![^\.]+)+$//; # Strip RH non-FQDNs
-    s/!\.POSTED.*//; # Strip diagnostic host entry
+    s/!\.POSTED(?=[.!]|\z).*//i; # Strip diagnostic host entry
     s/.*!//; # Strip all but RH path entry
     return $_;
 };
@@ -3157,13 +3157,17 @@ sub injection_info_parameter {
     return '' if $header eq '';
     $header =~ s/\r?\n[ \t]+/ /g; # unfold ordinary header continuation lines
 
-    if ($header =~ /(?:^|;)[ \t]*\Q$name\E[ \t]*=[ \t]*"((?:\\.|[^"\\])*)"/i) {
+    # Consume quoted strings as a unit, including escaped quotes. Only
+    # an unquoted semicolon can introduce another parameter.
+    while ($header =~ /
+        (?:\A|;)[ \t]*\Q$name\E[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|([^;"\s]+))
+        | "(?:\\.|[^"\\])*"
+    /igx) {
+        return safe_identity_value($2) if defined $2;
+        next unless defined $1;
         my $value = $1;
         $value =~ s/\\([\\"])/$1/g;
         return safe_identity_value($value);
-    }
-    if ($header =~ /(?:^|;)[ \t]*\Q$name\E[ \t]*=[ \t]*([^;\s]+)/i) {
-        return safe_identity_value($1);
     }
     return '';
 }
@@ -5345,21 +5349,16 @@ sub init {
 # return true if over ratecutoff
 sub add {
     my ($self, $elem) = @_;
-
-    $self->{history}->{$elem}[0] = 0 if not exists $self->{history}->{$elem};
-    $self->{history}->{$elem} = [ $self->{history}->{$elem}[0] + 1, time ];
-    $self->{history}->{$elem}[0] = $self->{rateceiling}
-        if $self->{history}->{$elem}[0] > $self->{rateceiling};
-
-    return 1 if $self->{history}->{$elem}[0] > $self->{ratecutoff};
-    return 0;
+    return $self->add2($elem, $self->{ratecutoff});
 }
 
 sub add2 {
     my ($self, $elem, $ratecutoff) = @_;
 
-    $self->{history}->{$elem}[0] = 0 if not exists $self->{history}->{$elem};
-    $self->{history}->{$elem} = [ $self->{history}->{$elem}[0] + 1, time ];
+    my $now = time;
+    my $entry = $self->{history}->{$elem};
+    $self->decay_entry($entry, $now) if $entry;
+    $self->{history}->{$elem} = [ ($entry ? $entry->[0] : 0) + 1, $now ];
     $self->{history}->{$elem}[0] = $self->{rateceiling}
         if $self->{history}->{$elem}[0] > $self->{rateceiling};
 
@@ -5375,19 +5374,25 @@ sub trim {
     return $self->decay;
 }
 
-# Each step lowers the count, so this ends.
+# Apply elapsed steps before a new hit replaces the old timestamp,
+# just as a scheduled trim would. Each step lowers the count.
+sub decay_entry {
+    my ($self, $val, $now) = @_;
+    $val->[0] = $self->{rateceiling} if $val->[0] > $self->{rateceiling};
+    while ($val->[0] >= 1
+            and $now - $val->[1] > ($self->{dectable}->[$val->[0]] || 0)) {
+        $val->[1] += $self->{dectable}->[$val->[0]] || 0;
+        $val->[0]--;
+    }
+}
+
 sub decay {
     my ($self) = @_;
     my $now = time;
 
     my @del;
     while (my ($id, $val) = each %{$self->{history}}) {
-        $val->[0] = $self->{rateceiling} if $val->[0] > $self->{rateceiling};
-        while ($val->[0] >= 1
-                and $now - $val->[1] > ($self->{dectable}->[$val->[0]] || 0)) {
-            $val->[1] += $self->{dectable}->[$val->[0]] || 0;
-            $val->[0]--;
-        }
+        $self->decay_entry($val, $now);
         push @del, $id if $val->[0] < 1;
     }
     delete @{$self->{history}}{@del};
