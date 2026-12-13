@@ -15,6 +15,8 @@ plan skip_all => 'innd not found: set INN_PREFIX or install stock Debian inn2 (/
 # The whole suite has 10 minutes; a hang ends it and its innd processes.
 $SIG{ALRM} = sub { CFE2E::kill_all(); BAIL_OUT('time limit of 10 minutes reached') };
 alarm 600;
+# Ctrl-C or a kill of the run ends the innd processes too.
+$SIG{$_} = sub { CFE2E::kill_all(); BAIL_OUT("caught SIG$_[0]") } for qw(INT TERM HUP);
 
 # Unrelated heuristics and EMP filters are off so that each test isolates its
 # rule while the real cleanfeed runs inside innd.

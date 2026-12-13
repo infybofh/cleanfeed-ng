@@ -32,6 +32,7 @@ sub import {
 }
 
 $SIG{PIPE} = 'IGNORE';    # a closed socket is an error, not the end of the test
+$SIG{CHLD} = 'DEFAULT';   # an inherited SIG_IGN would reap our children for us
 
 our @NAME;        # names of the running subtests
 our $CLEANUPS;    # cleanups of the running subtest, run last-in first-out
@@ -387,10 +388,14 @@ sub _cleanup {
 # kill_all ends every running innd and removes the scratch sites (time limit).
 sub kill_all {
     for my $s (values %LIVE) {
-        kill 'KILL', -$s->{pid} if $s->{pid};
+        kill 'KILL', -$s->{pid} if $s->{pid} && !$s->{reaped};
         remove_tree($s->{dir});
     }
+    %LIVE = ();
 }
+
+# A signal or an exit outside a test's cleanups still ends every innd.
+END { local $?; kill_all() }
 
 sub _dump {
     my ($self) = @_;
@@ -637,6 +642,8 @@ sub assert_filter_healthy {
         diag("fatal Perl filter error in syslog: $_") for @bad;
         ok(!@miss, 'syslog has every rejected article with its code');
         diag("syslog lacks [$_->[1]] for rejected article $_->[0]") for @miss;
+    } else {
+        diag('syslog check skipped: no INN_E2E_SYSLOG and journalctl gave no innd records');
     }
     if ($self->{news_err} ne '') {
         if (my $lines = _read_raw_since($self->{news_err}, $self->{news_err_off})) {
