@@ -54,6 +54,10 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
   20 seconds for 64 kB inside innd. The lists are now matched in linear
   time with the same decisions.
 
+- A structured reason cut at 240 characters could end inside an escape,
+  so the closing quote was escaped and the audit analyzer lost the
+  reason.
+
 ### Documentation
 
 - `trusted_bypass_content` does not cover the `bad_url*` lists: they only
