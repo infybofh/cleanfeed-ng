@@ -42,7 +42,7 @@ is(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature
         . "-----BEGIN PGP SIGNATURE-----\r\nx\r\n-----END PGP SIGNATURE-----\r\n--s--\r\n"),
     0, 'signed text with the snippet');
 is(classify('multipart/mixed; boundary="b"',
-        "--b\r\nContent-Type: text/plain\r\n\r\nquoted part header:\r\n"
+        "--b\r\nContent-Type: text/plain\r\n\r\nquoted part header follows\r\n"
         . "Content-Type: application/zip; name=\"x.zip\"\r\nContent-Transfer-Encoding: base64\r\n\r\n--b--\r\n"),
     0, 'a quoted part header after other text');
 
@@ -92,5 +92,25 @@ like(classify('multipart/mixed; boundary=outer',
     like(classify('multipart/mixed; boundary="b"', $text),
         qr/MIME binary part/, 'a part right after a delimiter cut by the scan window');
 }
+# Review round 2: a cut inside a field line, a signed wrapper over a cut
+# window, and malformed field lines before Content-Type.
+{
+    my $part = "--b\r\nContent-Disposition: attachment; filename=\"a.zip\"\r\n"
+        . "Content-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n";
+    local $config{binary_scan_bytes} = 1000;
+    local $config{binary_scan_tail_bytes} = length($part) - 10;    # the tail starts inside a field name
+    my $text = "--b\r\nContent-Type: text/plain\r\n\r\n" . ("padding line\r\n" x 200) . $part;
+    like(classify('multipart/mixed; boundary="b"', $text),
+        qr/MIME binary part/, 'a part whose field line is cut by the scan window');
+    my $signed = "--s\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n"
+        . "--b\r\nContent-Type: text/plain\r\n\r\n" . ("padding line\r\n" x 200) . $part
+        . "--s\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n--s--\r\n";
+    local $config{binary_scan_tail_bytes} = length($part) + 60;
+    like(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature"', $signed),
+        qr/MIME binary part/, 'a signed article over a cut scan window');
+}
+like(classify('multipart/mixed; boundary="b"',
+        "--b\r\nX Bad: v\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
+    qr/MIME binary part/, 'a malformed field with a colon before Content-Type');
 
 done_testing();
