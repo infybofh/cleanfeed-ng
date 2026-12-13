@@ -71,4 +71,26 @@ like(classify('multipart/mixed; boundary="b"',
         "--b\nContent-Type: image/jpeg; name=\"a.jpg\"\n\n/9j/\n--b\nContent-Type: application/x-msdownload; name=\"b.exe\"\n\nTVo=\n--b--\n"),
     qr/MIME binary part/, 'LF line ends');
 
+# Review round 1: blocks that do not follow a text line still count.
+like(classify('multipart/mixed; boundary="b"',
+        "--b\r\n" . ("X-Pad: x\r\n" x 31) . "Content-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
+    qr/MIME binary part/, 'a part header with 31 fields before Content-Type');
+like(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Type: text/plain\r\n\r\nforwarded\r\n"
+        . "--b\r\nContent-Type: message/rfc822\r\n\r\nFrom: a\@example\r\nSubject: s\r\n"
+        . "Content-Type: application/pdf; name=\"a.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERg==\r\n--b--\r\n"),
+    qr/MIME binary part/, 'a binary message/rfc822 part inside a multipart');
+like(classify('multipart/mixed; boundary=outer',
+        "--outer\r\nContent-Type: multipart/mixed; boundary*=us-ascii''inner\r\n\r\n"
+        . "--inner\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--inner--\r\n--outer--\r\n"),
+    qr/MIME binary part/, 'a nested boundary declared as boundary*=');
+{
+    my $suffix = "--b\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n";
+    local $config{binary_scan_bytes} = 1000;
+    local $config{binary_scan_tail_bytes} = length($suffix) - 1;    # the tail starts inside "--b"
+    my $text = "--b\r\nContent-Type: text/plain\r\n\r\n" . ("padding line\r\n" x 200) . $suffix;
+    like(classify('multipart/mixed; boundary="b"', $text),
+        qr/MIME binary part/, 'a part right after a delimiter cut by the scan window');
+}
+
 done_testing();

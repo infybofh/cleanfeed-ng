@@ -65,6 +65,10 @@ version, and run `cleanfeed-admin.pl --check-config`.
   numbered back-reference (`\1`, `\g{1}`): cleanfeed joins and wraps the
   rules, so the number points at another group. Use `\g{-1}` or a named
   group.
+- A `Content-Type` line quoted in the text of a multipart article no
+  longer makes it a binary when the line before it is ordinary text (as in
+  a pasted `HTTP/1.1 200 OK` response). A quoted header block that starts
+  after a blank line is still read as a part header.
 - `badurls_tool/badurl.py` writes host rules that end where the host ends:
   `example.com` no longer matches `example.community` or
   `example.com.other.net`. It still matches `notexample.com` and a path on

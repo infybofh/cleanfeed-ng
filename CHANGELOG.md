@@ -52,8 +52,8 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 
 - A `Content-Type` line quoted inside the text part of a real multipart
   article (a pasted HTTP response) was read as a part header, so the
-  article counted as a binary. A part header now counts only right after
-  a boundary delimiter line, or at the start of a `message/*` body.
+  article counted as a binary. A header block that follows a line of
+  ordinary text no longer counts as a part header.
 
 ### Documentation
 
