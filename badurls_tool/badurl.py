@@ -125,8 +125,14 @@ def DB_Read():
                     GROUP BY hit ORDER BY total''')
     return cursor.fetchall()
 
+def StripPrefix(entry):
+    return re.sub(r'^(?:https?://)?(?:www\.)?', '', entry, flags=re.I)
+
+
 def DB_Delete(hit):
-    count = cursor.execute("DELETE FROM master WHERE hit = ?", (hit,)).rowcount
+    count = cursor.execute(
+        "DELETE FROM master WHERE hit IN (?, ?)", (hit, StripPrefix(hit))
+    ).rowcount
     con.commit()
     return count
 
@@ -357,7 +363,7 @@ def ProcessLogfiles():
         else:
             # cleanfeed matches the scheme or www. itself before the
             # listed text.
-            hit = re.sub(r'^(?:https?://)?(?:www\.)?', '', hit, flags=re.I)
+            hit = StripPrefix(hit)
             if not hit:
                 continue
             manual_literals.add(hit.lower())
@@ -373,13 +379,15 @@ def ProcessLogfiles():
             exc = Excluded(hit, exclude)
             # A literal host rule stops at HOST_END. A substring in a
             # different host does not make its own rule redundant.
-            host = re.sub(r'^(?:https?://)?(?:www\.)?', '', hit, flags=re.I)
+            host = StripPrefix(hit)
+            if not host:
+                continue
             inc = host.lower() in manual_literals or Excluded(hit, manual_patterns)
             # Regex Safe mode ensures text output is escaped.
             if config.regex_safe:
-                hit = HostRule(RegexSafe(hit))
-            #else:
-            #    entry = hit
+                hit = HostRule(RegexSafe(host))
+            else:
+                hit = host
             if not inc and not exc:
                 badurl.write("# %d\n%s\n" % (count, hit))
                 print("%-40s %d" % (hit, count))
@@ -409,7 +417,9 @@ def Main():
         ProcessLogfiles()
     elif cmd and opt:
         if cmd == 'insert':
-            DB_Insert(opt, "Manual", 10000, utcnow())
+            host = StripPrefix(opt)
+            if host:
+                DB_Insert(host, "Manual", 10000, utcnow())
         if cmd == 'delete':
             count = DB_Delete(opt)
             if count:

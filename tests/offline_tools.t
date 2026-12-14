@@ -157,4 +157,25 @@ assert len(active) == 4, active
 assert b.HostRule(b.RegexSafe('example.community')) in active, active
 PY
 
+badurl_check(<<'PY', 'CLI --insert strips scheme and www. prefixes');
+for key in ('include', 'exclude', 'textfile', 'filelist'):
+    setattr(c, key, key)
+    Path(key).touch()
+c.dbfile = 'cli.db'
+b.con.close()
+sys.argv = ['badurl.py', '--insert', 'https://www.spam.example']
+b.Main()
+sys.argv = ['badurl.py']
+b.Main()
+active = [line for line in Path(c.textfile).read_text().splitlines() if line and not line.startswith('#')]
+assert active == [b.HostRule(b.RegexSafe('spam.example'))], active
+sys.argv = ['badurl.py', '--delete', 'https://www.spam.example']
+b.Main()
+assert b.DB_Read() == [], b.DB_Read()
+b.DB_Insert('https://www.old.example', 'Manual', c.threshold + 1, b.utcnow())
+sys.argv = ['badurl.py', '--delete', 'https://www.old.example']
+b.Main()
+assert b.DB_Read() == [], b.DB_Read()
+PY
+
 done_testing();
