@@ -48,6 +48,9 @@ for my $f (@files) {
     push @warnings, "$f rule '$r' contains ' #': the rest of the line is part of the regex, not a comment"
         if $r =~ /\s#/;
     push @errors, "$f contains executable regex code" if $r =~ /\(\?\??\{/;
+    push @errors, "$f rule '$r' contains nested quantifiers; cleanfeed ignores the list"
+        if $r =~ /(?:\*|\+|\{\d+,?\})\s*\)(?:\*|\+|\{\d+,?\})/
+        || $r =~ /\([^)]*(?:\.\*|\.\+)[^)]*\)(?:\*|\+)/;
     # cleanfeed joins the lines and wraps them in one capture group, so an
     # absolute back-reference such as \1 or \g{1} points at another group at
     # run time.  Relative (\g{-1}) and named (\k<name>) references keep their
@@ -58,11 +61,13 @@ for my $f (@files) {
     my $ok=eval { qr/$r/; 1 }; push @errors, "$f invalid regex '$r': $@" unless $ok;
   }
   # cleanfeed joins the lines with | and ignores the whole list above
-  # external_regex_max_count alternatives.
+  # external_regex_max_count alternatives or external_regex_max_length bytes.
   (my $joined = join('|', @rules)) =~ s/(?<!\\)((?:\\\\)*)\|\|+/$1|/g;
   my $alternatives = 1 + ($joined =~ tr/|//);
   push @warnings, "$f has $alternatives alternatives; cleanfeed ignores it above external_regex_max_count (default 5000)"
       if @rules && $alternatives > 5000;
+  push @warnings, "$f is " . length($joined) . " bytes joined; cleanfeed ignores it above external_regex_max_length (default 1048576)"
+      if @rules && length($joined) > 1048576;
 }
 
 if ($check) {
