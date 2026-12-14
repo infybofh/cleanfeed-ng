@@ -126,4 +126,22 @@ like(classify('multipart/mixed; boundary=" part"',
         'an HTML part after a boundary starting with a space');
 }
 
+# A message/rfc822 part inside a multipart is unwrapped: an attachment
+# without Content-Type in the forwarded message is a binary.
+my $forward = "--b\r\nContent-Type: text/plain\r\n\r\nsee below\r\n"
+    . "--b\r\nContent-Type: message/rfc822\r\n\r\nFrom: a\@example\r\nSubject: s\r\n";
+like(classify('multipart/mixed; boundary="b"', $forward
+        . "Content-Disposition: attachment; filename=\"a.exe\"\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\nTVo=\r\n--b--\r\n"),
+    qr/MIME attachment/, 'an attachment without Content-Type in a forwarded part');
+like(classify('multipart/mixed; boundary="b"', $forward
+        . "Content-Type: multipart/mixed; boundary=\"c\"\r\n\r\n"
+        . "--c\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+        . "--c\r\nContent-Disposition: attachment; filename=\"a.exe\"\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\nTVo=\r\n--c--\r\n--b--\r\n"),
+    qr/MIME attachment/, 'an attachment in a forwarded multipart message');
+is(classify('multipart/mixed; boundary="b"', $forward
+        . "Content-Type: text/plain\r\n\r\nforwarded text\r\n--b--\r\n"),
+    0, 'a forwarded text message is no binary');
+
 done_testing();

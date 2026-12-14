@@ -9,6 +9,10 @@ All notable changes to cleanfeed-ng are documented here.
 - A multipart article whose quoted boundary starts with a space
   (`boundary=" part"`) had its part headers taken for pasted text, so
   its binary and HTML parts were not checked (since 2026.12.9-gw).
+- An attachment without `Content-Type` inside a forwarded
+  `message/rfc822` part of a multipart article was not found as a binary
+  (since 2026.12.2-gw); such a part is now unwrapped like a nested
+  multipart.
 
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 

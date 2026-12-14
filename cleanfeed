@@ -2988,6 +2988,19 @@ sub mime_binary_type {
             use feature 'current_sub';
             my ($ct, $text, $depth) = @_;
             return 0 unless defined $text;
+            # A forwarded message part: its own header decides, or its own
+            # multipart body when it has one.
+            if ($ct =~ m{^message/rfc822\b}i) {
+                my ($in_hdr, $in_body) = split /\r?\n\r?\n/, $text, 2;
+                return 0 unless defined $in_hdr;
+                (my $in_unfolded = $in_hdr) =~ s/\r?\n[ \t]+/ /g;
+                my ($in_ct) = $in_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
+                return __SUB__->($in_ct, $in_body, $depth + 1)
+                    if defined $in_ct and $depth <= 3
+                    and $in_ct =~ m{^(?:multipart/|message/rfc822\b)}i;
+                my $hit = $part_is_attachment->($in_unfolded);
+                return $image_only->($hit) ? $hit : 0;
+            }
             my $inner = mime_ct_params($ct)->{boundary};
             unless (defined $inner and length $inner and $depth <= 3
                     and $text =~ /(?:\A|\r?\n)--\Q$inner\E[ \t]*(?:\r?\n|\z)/) {
@@ -3005,7 +3018,7 @@ sub mime_binary_type {
                 (my $sub_unfolded = $sub_hdr) =~ s/\r?\n[ \t]+/ /g;
                 # Keep the value: the multipart test below resets $1.
                 my ($sub_ct) = $sub_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                if (defined $sub_ct and $sub_ct =~ m{^multipart/}i) {
+                if (defined $sub_ct and $sub_ct =~ m{^(?:multipart/|message/rfc822\b)}i) {
                     my $hit = __SUB__->($sub_ct, $sub_body, $depth + 1);
                     return $hit if $hit;
                     next;
@@ -3046,7 +3059,7 @@ sub mime_binary_type {
                 (my $unfolded = $part_hdr) =~ s/\r?\n[ \t]+/ /g;
                 # Keep the value: the multipart test below resets $1.
                 my ($part_ct) = $unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                if (defined $part_ct and $part_ct =~ m{^multipart/}i) {
+                if (defined $part_ct and $part_ct =~ m{^(?:multipart/|message/rfc822\b)}i) {
                     my $nested = $nested_parts->($part_ct, $part_body, 2);
                     return $nested if $nested;
                     next;
