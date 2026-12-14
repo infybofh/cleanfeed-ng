@@ -17,7 +17,7 @@ ok(external_regex_safe('^safe-[0-9]+$','x'),'normal regex accepted');
 $config{malformed_encoding_check}=1;
 my @f=encoding_findings();
 is($f[0][0],'mime.multipart.boundary_missing','missing MIME boundary has granular rule');
-$hdr{'Content-Type'}='text/plain'; delete $state{binary_scan_body}; $hdr{__BODY__}="=ybegin line=128 size=100 name=x.bin\nabc\n";
+$hdr{'Content-Type'}='text/plain'; delete @state{qw(binary_scan_body yenc_markers)}; $hdr{__BODY__}="=ybegin line=128 size=100 name=x.bin\nabc\n";
 @f=encoding_findings();
 is($f[0][0],'yenc.structure.missing_end','missing yend has granular rule');
 
@@ -30,24 +30,24 @@ for my $case (['multipart/mixed; x-boundary="real"', 'mime.multipart.boundary_mi
               # innd strips only one space after the colon.
               ['  multipart/mixed; boundary="gone"', 'mime.multipart.boundary_not_found', 'leading whitespace before the type'],
               [' multipart/mixed', 'mime.multipart.boundary_missing', 'leading whitespace, no boundary']) {
-    delete $state{binary_scan_body};
+    delete @state{qw(binary_scan_body yenc_markers)};
     local $hdr{'Content-Type'} = $case->[0];
     local $hdr{__BODY__} = "--real\nContent-Type: text/plain\n\nhi\n--real--\n";
     my $got = join ',', grep { /^mime\.multipart\./ } map { $_->[0] } encoding_findings();
     is($got, $case->[1], "multipart boundary: $case->[2]");
 }
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 # In multipart yEnc, =ybegin size is the complete file and =yend size is this part.
 $hdr{__BODY__}="=ybegin part=2 total=20 line=128 size=488636416 name=x.bin\n=ypart begin=250001 end=500000\nabc\n=yend size=250000 part=2 pcrc32=12345678\n";
 @f=encoding_findings();
 is(scalar(@f),0,'valid multipart total/part size difference is not anomalous');
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 $hdr{__BODY__}="=ybegin part=2 total=20 line=128 size=488636416 name=x.bin\n=ypart begin=250001 end=500000\nabc\n=yend size=200000 part=2 pcrc32=12345678\n";
 @f=encoding_findings();
 is($f[0][0],'yenc.metadata.part_size','multipart part size checked against ypart range');
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 $hdr{__BODY__}="=ybegin line=128 size=250000 name=x.bin\nabc\n=yend size=250000 crc32=12345678\n";
 @f=encoding_findings();
 is(scalar(@f),0,'valid single-part sizes accepted');
@@ -56,25 +56,25 @@ is(scalar(@f),0,'valid single-part sizes accepted');
 for my $case (['part=0 total=2', 1, 'part=0 with a total'],
               ['part=0', 1, 'part=0 without a total'],
               ['part=1', 0, 'part=1 without a total']) {
-    delete $state{binary_scan_body};
+    delete @state{qw(binary_scan_body yenc_markers)};
     local $hdr{__BODY__} = "=ybegin $case->[0] line=128 size=3 name=x.bin\n"
         . "=ypart begin=1 end=3\nabc\n=yend size=3 pcrc32=12345678\n";
     my $invalid = grep { $_->[0] eq 'yenc.structure.invalid_part_number' } encoding_findings();
     is($invalid, $case->[1], "invalid_part_number: $case->[2]");
 }
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 
 # Short Base64 bodies are payloads too; plain text is not.
 for my $case (["VGhhbmtzIQ0K\n", 0, 'short Base64 body'], ["0JRhIQ0K\r\n", 0, 'short Base64 body with CRLF'],
               ["QQ==\n", 0, 'one-byte Base64 body'], ["Thanks, see you!\n", 1, 'plain text under base64']) {
-    delete $state{binary_scan_body};
+    delete @state{qw(binary_scan_body yenc_markers)};
     local $hdr{'Content-Type'} = 'text/plain';
     local $hdr{'Content-Transfer-Encoding'} = 'base64';
     local $hdr{__BODY__} = $case->[0];
     my $missing = grep { $_->[0] eq 'mime.base64.payload_missing' } encoding_findings();
     is($missing, $case->[1], "payload_missing: $case->[2]");
 }
-delete $state{binary_scan_body};
+delete @state{qw(binary_scan_body yenc_markers)};
 
 $config{path_sanity_enabled}=1; $config{path_max_hops}=2; $hdr{Path}='a!b!c';
 @f=path_sanity_findings();
