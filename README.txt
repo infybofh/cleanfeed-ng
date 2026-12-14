@@ -365,7 +365,8 @@ Important options include:
       Enable MIME entity/attachment classification.
 
   detect_malformed_yenc
-      Enable conservative recognition of common non-compliant yEnc forms.
+      No effect: any line starting with =ybegin makes a yEnc binary.  Kept
+      so that existing configurations still load.
 
 No content detector can identify every arbitrarily encrypted or deliberately
 obfuscated payload without false positives. Combine content detection with

@@ -11,6 +11,16 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased
+
+- Any line that starts with `=ybegin` (blank text before it at most)
+  makes the article a yEnc binary, also without `size=`, `name=` or a
+  `=yend` line. A text post that starts a line with `=ybegin` is now
+  rejected outside binary groups; a quoted line (`> =ybegin`) is text.
+  `detect_malformed_yenc` has no effect any more.
+- An article with two `=ybegin` lines counts as a binary of unknown
+  type, so it is rejected in image-only groups.
+
 ## 2026.12.9-gw
 
 ### Binary scan speed

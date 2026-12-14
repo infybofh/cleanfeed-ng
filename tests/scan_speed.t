@@ -94,4 +94,38 @@ is($m->{begin}[0][1], " \t", 'the blank text before the marker is kept');
 is(scalar @{markers(("=ybegin " x 5000) . "\r\n")->{begin}}, 1,
    'a 40 kB line of =ybegin tokens gives one entry');
 
+# The scan ends at a second "=ybegin" line; before the fix it stored all
+# 1000 lines of such a body.
+$m = markers("=ybegin\r\n" x 1000);
+is(scalar @{$m->{begin}}, 2, '1000 =ybegin lines: the scan ends at the second');
+$m = markers(("=yend size=1\r\n" x 50) . "=ybegin line=128 size=3 name=a\r\n=yend size=3\r\n");
+is($m->{begin}[0][2], '=ybegin line=128 size=3 name=a', 'repeated =yend lines do not hide a later =ybegin');
+is_deeply([map { $_->[2] } @{$m->{end}}], ['=yend size=1', '=yend size=3'],
+    'of 51 =yend lines the first and the last are kept');
+
+# Any =ybegin line is a yEnc binary; a second one drops the file name, so a
+# decoy image name cannot carry the real file into an image group.
+sub classify {
+    my ($body) = @_;
+    %state = (lines => 20);
+    %hdr = (Newsgroups => 'comp.misc', 'Content-Type' => 'text/plain', __BODY__ => $body);
+    return is_binary();
+}
+is(classify("=ybegin line=128 size=3 name=photo.jpg\r\nabc\r\n=yend size=3\r\n"),
+    'yEnc encoded', 'one yEnc block');
+is($state{file_extension}, 'jpg', 'its name gives the file type');
+is(classify("=ybegin line=128 size=3 name=photo.jpg\r\nabc\r\n=yend size=3\r\n"
+        . "=ybegin line=128 size=3 name=payload.exe\r\nabc\r\n=yend size=3\r\n"),
+    'yEnc with repeated =ybegin', 'a decoy block before the real file');
+ok(!defined $state{file_extension}, 'no file type after a second =ybegin');
+is(classify("=YBEGIN line=128 size=3 name=a.jpg\r\n=ybegin line=128 size=3 name=b.exe\r\n"),
+    'yEnc with repeated =ybegin', 'a second =ybegin in the other case');
+is(classify("=ybegin\r\ndata\r\n"), 'yEnc encoded', 'a bare =ybegin line is a yEnc binary');
+is(classify("\r=ybegin\r\n\r=ybegin\r\n=ybegin line=128 size=3 name=a.bin\r\nabc\r\n=yend size=3\r\n"),
+    'yEnc encoded', 'lines with a CR before =ybegin do not end the scan');
+is(classify("=ybegin line=128 size=3 name=photo.jpg\r\n\r=ybegin\r\n"
+        . "=ybegin line=128 size=3 name=payload.exe\r\n"),
+    'yEnc with repeated =ybegin', 'a CR line between a decoy and the real file');
+is(classify("> =ybegin line=128 size=3 name=a.bin\r\n"), 0, 'a quoted =ybegin line is text');
+
 done_testing();

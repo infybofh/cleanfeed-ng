@@ -59,8 +59,8 @@ is(classify(content_type => 'text/plain', cte => 'base64', body => "SGVsbG8=\n")
    'base64 text/plain is not classified as binary');
 is(classify(body => "This article discusses the literal marker =ybegin in prose.\n"), 0,
    'mere inline mention of ybegin is not a binary');
-is(classify(body => "=ybegin is discussed here without attributes or terminator\n"), 0,
-   'standalone discussion marker without evidence is not a binary');
+like(classify(body => "=ybegin is discussed here without attributes or terminator\n"),
+   qr/^yEnc/, 'any line starting with =ybegin is a yEnc binary');
 ok(classify(body => "begin 644 payload.exe\n" . ("M" . ("A" x 60) . "\n") x 4),
    'uuencode detected');
 
