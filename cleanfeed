@@ -2233,7 +2233,10 @@ sub filter_art {
 
             #$score .= "!CR" if $body =~ /\r/;
             $score .= "!!!2CR" if $body =~ /\r\r/;
-            $score .= "!!Newlines" if $hdr{__BODY__} =~ /(\r?\n){15}/;
+            # Fifteen line ends in a row.  The leading literal \n lets Perl
+            # jump from newline to newline; (\r?\n){15} was tried at every
+            # byte, about 15 ms on a 1 MB body.
+            $score .= "!!Newlines" if $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
             $score .= "!!Phone" if $body =~ /$phone/;
             # Score rates per minute (1.99/m or 1.99 per min)
             $score .= "!!!Rate"
@@ -3908,27 +3911,33 @@ sub apply_finding_set {
     return '';
 }
 
+# Compiled line-length regexes of line_exceeds_limit(), by limit.
+my %Line_Limit_RE;
+
 sub line_exceeds_limit {
     my ($text, $limit, $prefix) = @_;
     return 0 if !$limit || !defined($text);
     $prefix ||= 0;
     return 0 if length($text) + $prefix <= $limit;
 
-    # index() walks the original scalar without allocating one scalar per line.
-    # Return immediately on the first violation; the caller only needs a yes/no
-    # answer, not the exact maximum length of the article.
-    my $line_start = 0;
-    while (1) {
-        my $newline = index($text, "\n", $line_start);
-        if ($newline < 0) {
-            return $prefix + length($text) - $line_start > $limit;
-        }
-        my $bytes = $prefix + $newline - $line_start;
-        $bytes-- if $newline > $line_start and substr($text, $newline - 1, 1) eq "\r";
-        return 1 if $bytes > $limit;
-        $prefix = 0;
-        $line_start = $newline + 1;
+    # The first line carries the prefix.  A CR before its LF is not counted;
+    # a CR at the very end of unterminated text is.
+    my $newline = index($text, "\n");
+    if ($newline < 0) {
+        return $prefix + length($text) > $limit;
     }
+    my $bytes = $prefix + $newline;
+    $bytes-- if $newline > 0 and substr($text, $newline - 1, 1) eq "\r";
+    return 1 if $bytes > $limit;
+
+    # The other lines: one regex from the second line on, anchored at line
+    # starts, so Perl jumps from line to line in C instead of running a Perl
+    # loop once per line (8000 times for a 1 MB yEnc post).  A line is too
+    # long when its first $limit bytes are followed by a byte that is neither
+    # LF nor a CR right before LF (or a CR at the end of the text).
+    my $re = $Line_Limit_RE{$limit} ||= qr/^[^\n]{$limit}(?:[^\r\n]|\r(?!\n))/m;
+    pos($text) = $newline + 1;
+    return $text =~ /$re/g ? 1 : 0;
 }
 
 sub header_line_exceeds_limit {
