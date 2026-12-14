@@ -128,6 +128,33 @@ for my $case (@cases) {
     }
 }
 
+# innd passes the Control field as received, folded or padded, and
+# controlchan unfolds it before it acts (Mail::Header), so every check must
+# meet the folded field like the plain one.
+for my $case (@cases) {
+    my $flag = $case->{flag} || '';
+    local $config{block_user_cancels} = $flag eq 'block_user_cancels' ? 1 : 0;
+    local $config{block_late_cancels} = $flag eq 'block_late_cancels' ? 1 : 0;
+    my %extra = %{ $case->{extra} || {} };
+    my $want = filter_control($case->{control}, %extra);
+    is(filter_control("\r\n $case->{control}", %extra), $want,
+        "$case->{name}: folded before the verb");
+    next unless $case->{control} =~ / /;
+    (my $inner = $case->{control}) =~ s/ /\r\n\t/;
+    is(filter_control($inner, %extra), $want, "$case->{name}: folded after the verb");
+}
+{
+    local $config{block_late_cancels} = 1;
+    like(filter_control('cancel <t3@EXAMPLE.INVALID> '), qr/Cancel for rejected article/,
+        'late cancel: a domain in capitals and a trailing space');
+}
+# innd skips white space between Path entries; so must the path lists.
+for my $path ("peer.example! rogue.example !not-for-mail",
+              "peer.example!\r\n rogue.example!not-for-mail") {
+    like(filter_control('cancel <t9@example.invalid>', Path => $path),
+        qr/Cancel with rogue\.example in path/, 'bad cancel path with white space in Path');
+}
+
 # Each control check reports its documented reason code, and the
 # Supersedes check does not take its code from the verb's spelling.
 my $approved = { Approved => 'admin@example.invalid' };

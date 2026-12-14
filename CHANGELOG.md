@@ -25,6 +25,12 @@ All notable changes to cleanfeed-ng are documented here.
 - A body of nothing but yEnc marker lines (`=ybegin` repeated to 1 MB)
   stored every line and cost the filter about 0.3 s per article (since
   2026.12.9-gw); the scan now ends at the second `=ybegin` line.
+- A Control field folded before its verb or before the group name of a
+  newgroup passed the control rules: the filter now unfolds it, as
+  controlchan does before it acts.  The late cancel check ignores a
+  trailing space and the case of the Message-ID's domain, as innd does.
+- White space inside the Path field kept a padded or folded entry out of
+  the bad path lists; the filter drops it, as innd does.
 
 ### Documentation
 
