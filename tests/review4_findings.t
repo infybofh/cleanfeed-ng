@@ -260,4 +260,14 @@ for my $ch ('\\', '"') {
     like(policy_quoted_value(('r' x 239) . $ch . 'x', 240), qr/\A"(?:[^"\\]|\\.)*"\z/s,
         "a reason cut after an escaped $ch stays one quoted value");
 }
+# Whitespace trims run before allexclude on header values innd does not
+# limit: a long inner run of spaces must not cost quadratic time.
+# get_config() above restored the defaults: switch the EMP checks off again.
+$config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
+for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
+               [Control => 'cancel' . (' ' x 200000) . '<trim@example.invalid>']) {
+    my $t0 = Time::HiRes::time();
+    article(undef, @$field);
+    cmp_ok(Time::HiRes::time() - $t0, '<', 2, "$field->[0] with 200000 inner spaces: under 2 seconds");
+}
 done_testing();
