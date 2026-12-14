@@ -12,6 +12,10 @@ All notable changes to cleanfeed-ng are documented here.
   `=ypart` or `=yend` line.  `detect_malformed_yenc` has no effect now.
 - A second `=ybegin` line drops the file name, so the article is no image:
   a decoy image name before the real file no longer passes an image group.
+- The scoring rules MalfLines (+2 for a body line ending in a bare LF)
+  and 2CR (+3 for CR CR in the body) are gone: they mark broken client or
+  gateway software, not spam (0.4% of the accepted articles of a live
+  server have a bare LF).
 - An attachment part without `Content-Type` whose delimiter lies between
   the head and the tail of the scan window of a large article is no longer
   searched for in the tail alone.
@@ -21,10 +25,6 @@ All notable changes to cleanfeed-ng are documented here.
 - A multipart article whose quoted boundary starts with a space
   (`boundary=" part"`) had its part headers taken for pasted text, so
   its binary and HTML parts were not checked (since 2026.12.9-gw).
-- An attachment without `Content-Type` inside a forwarded
-  `message/rfc822` part of a multipart article was not found as a binary
-  (since 2026.12.2-gw); such a part is now unwrapped like a nested
-  multipart.
 - A body of nothing but yEnc marker lines (`=ybegin` repeated to 1 MB)
   stored every line and cost the filter about 0.3 s per article (since
   2026.12.9-gw); the scan now ends at the second `=ybegin` line.

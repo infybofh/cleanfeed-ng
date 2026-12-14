@@ -496,8 +496,8 @@ is(classify(content_type => 'multipart/mixed; boundary="m"',
             "http://example.invalid/x\n", Subject => 'CHECK THIS LINK'),
         qr/^\[CF-SCORING\]/,
         'URL-only LF body applies OnlyURL score and rejects as CF-SCORING');
-    is($state{scoreval}, 10,
-        'URL-only LF body receives OnlyURL (+6) plus SubNoLC (+2) plus MalfLines (+2)');
+    is($state{scoreval}, 8,
+        'URL-only LF body receives OnlyURL (+6) plus SubNoLC (+2), as the CRLF body');
     is($filter_raw_b64->('<onlyurl-ctrl@example.invalid>',
             "See http://example.invalid/x for details.\r\n", Subject => 'CHECK THIS LINK'),
         '', 'non-URL-only CRLF body does not receive OnlyURL score');

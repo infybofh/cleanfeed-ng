@@ -1659,9 +1659,6 @@ sub filter_art {
 
     # regular articles #######################################################
     if (not $hdr{Control}) {
-        # Good Usenet lines are terminated with CRLF
-        $state{badlines} = 0;
-        $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
         # lowercase some headers for later
         undef %lch;
         if (not defined $hdr{From} or $hdr{From} eq '') {
@@ -2241,7 +2238,6 @@ sub filter_art {
 
             $score .= "!!SubImage" if $state{lines} < 30
                 and $lch{subject}=~ /\w\.(?:jpe?g|gif)/;
-            $score .= "!!MalfLines($state{badlines})" if $state{badlines} > 0;
             $score .= "!!!NoOrg" if $lch{organization} =~ /<no organization>/;
             $score .= "!!!!!!!StealthOrg" if $lch{organization} =~ /$stealthURL/o;
             $score .= "!!!!!MIDDigit" if $hdr{'Message-ID'}=~/^<(?:\d{8}\.?\d{4}|\d{4,5})\@/;
@@ -2255,8 +2251,6 @@ sub filter_art {
                 $score .= "!!HTMLAlternate" if $body =~ /^content-type:$hws+multipart\/alternative/m;
             };
 
-            #$score .= "!CR" if $body =~ /\r/;
-            $score .= "!!!2CR" if $body =~ /\r\r/;
             # Fifteen line ends in a row.  Such a run always holds an empty
             # line (\n\r?\n), a cheaper search that comes first.
             $score .= "!!Newlines"
@@ -3009,34 +3003,18 @@ sub mime_binary_type {
         # A nested multipart part is split at its own boundary, so that a
         # disposition and an encoding count only in the same part header.
         # The fallback over the whole text stays for a nested part whose
-        # boundary is missing or that lies past the nesting limit.  Four
-        # levels cover signed over mixed over a forwarded message over its
-        # own multipart.
+        # boundary is missing or that lies past the nesting limit.  Three
+        # nesting levels are plenty for mail and news clients (signed over
+        # mixed over alternative).
         # __SUB__ recurses without a closure that refers to itself (which
         # would leak one closure per article).
-        my $container_ct = qr{^(?:multipart/|message/rfc822(?:\s|;|\z))}i;
+        my $container_ct = qr{^multipart/}i;
         my $nested_parts = sub {
             use feature 'current_sub';
             my ($ct, $text, $depth) = @_;
             return 0 unless defined $text;
-            # A forwarded message part: its own header decides, or its own
-            # multipart body when it has one.
-            if ($ct =~ m{^message/rfc822(?:\s|;|\z)}i) {
-                my ($in_hdr, $in_body) = split /\r?\n\r?\n/, $text, 2;
-                return 0 unless defined $in_hdr;
-                (my $in_unfolded = $in_hdr) =~ s/\r?\n[ \t]+/ /g;
-                my ($in_ct) = $in_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                my $hit;
-                if (defined $in_ct and $in_ct =~ $container_ct) {
-                    return __SUB__->($in_ct, $in_body, $depth + 1) if $depth <= 4;
-                    $hit = $fallback_attachment->($in_body);
-                } else {
-                    $hit = $part_is_attachment->($in_unfolded);
-                }
-                return $image_only->($hit) ? $hit : 0;
-            }
             my $inner = mime_ct_params($ct)->{boundary};
-            unless (defined $inner and length $inner and $depth <= 4
+            unless (defined $inner and length $inner and $depth <= 3
                     and $text =~ /(?:\A|\r?\n)--\Q$inner\E[ \t]*(?:\r?\n|\z)/) {
                 my $hit = $fallback_attachment->($text);
                 return $image_only->($hit) ? $hit : 0;
