@@ -11,6 +11,16 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased
+
+- Any line that starts with `=ybegin` (blank text before it at most)
+  makes the article a yEnc binary, also without `size=`, `name=` or a
+  `=yend` line. A text post that starts a line with `=ybegin` is now
+  rejected outside binary groups; a quoted line (`> =ybegin`) is text.
+  `detect_malformed_yenc` has no effect any more.
+- An article with two `=ybegin` lines counts as a binary of unknown
+  type, so it is rejected in image-only groups.
+
 ## 2026.12.9-gw
 
 ### Binary scan speed
@@ -26,7 +36,8 @@ version, and run `cleanfeed-admin.pl --check-config`.
   decoded body ending in a `.` line lose that line in the checks.
 - A 1 MB yEnc post costs the filter a few milliseconds instead of 50 to
   140 ms (measured on test VMs). A fully excluded article still costs
-  far less (under 0.1 ms in our tests) and skips all checks; that needs
+  far less (0.1 to 0.3 ms for 1 MB in our tests: innd's wire format is
+  still undone first) and skips all checks; that needs
   every Newsgroups and Followup-To group to match `allexclude`. Before
   removing an exclusion kept for speed, measure CPU use and throughput
   on your own traffic; removing it also enables checks that were skipped

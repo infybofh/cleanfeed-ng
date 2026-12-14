@@ -4,6 +4,15 @@ All notable changes to cleanfeed-ng are documented here.
 
 ## Unreleased
 
+### Changed
+
+- Any line starting with `=ybegin` (only blank text before it) makes the
+  article a yEnc binary; before, it also needed `size=` and `name=` and a
+  line length, `=ypart` or `=yend`, or `detect_malformed_yenc` and a
+  `=ypart` or `=yend` line.  `detect_malformed_yenc` has no effect now.
+- A second `=ybegin` line drops the file name, so the article is no image:
+  a decoy image name before the real file no longer passes an image group.
+
 ### Fixed
 
 - A multipart article whose quoted boundary starts with a space
@@ -13,6 +22,14 @@ All notable changes to cleanfeed-ng are documented here.
   `message/rfc822` part of a multipart article was not found as a binary
   (since 2026.12.2-gw); such a part is now unwrapped like a nested
   multipart.
+- A body of nothing but yEnc marker lines (`=ybegin` repeated to 1 MB)
+  stored every line and cost the filter about 0.3 s per article (since
+  2026.12.9-gw); the scan now ends at the second `=ybegin` line.
+
+### Documentation
+
+- `UPGRADING.md`: a fully excluded 1 MB article costs 0.1 to 0.3 ms, not
+  under 0.1 ms, because innd's wire format is undone first.
 
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 

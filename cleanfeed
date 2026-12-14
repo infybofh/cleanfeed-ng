@@ -292,7 +292,7 @@ sub get_config {
     binary_scan_bytes => 262144,# Scan this many bytes from article start
     binary_scan_tail_bytes => 16384, # Also scan tail (MIME part headers)
     detect_mime_binaries => 1,  # Detect MIME binary attachments, even if short
-    detect_malformed_yenc => 1, # Catch common non-compliant yEnc variants
+    detect_malformed_yenc => 1, # No effect since any =ybegin line is yEnc (kept for old configs)
 
     block_mime_html => 1,       # block MIME encapsulated HTML
     block_html_multipart => 1,  # block all multipart with html sections
@@ -2707,11 +2707,17 @@ sub yenc_marker_lines {
     my $scan = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
     my $len = length $scan;
     my %found = (begin => [], part => [], end => []);
+    # Any "=ybegin" line makes the article a yEnc binary, so the scan ends at
+    # a second one: a real post has one, and a second is a broken post or a
+    # decoy name before the real file.  Of the other kinds the callers read
+    # the first line and the last "=yend"; repeats of those must not end the
+    # scan, or they would hide a "=ybegin" after them.
+    my (%last_p, %last_lf);
     # Both callers want only blank text before the marker, so at most the
     # first "=y" or "=Y" of a line can count: after a hit the search goes on
     # at the next line.  Each line is then looked at once per pass, and a
     # line full of "=ybegin " tokens costs no more than any other line.
-    for my $y ('=y', '=Y') {
+    PASS: for my $y ('=y', '=Y') {
         my $pos = 0;
         while ((my $p = index($scan, $y, $pos)) >= 0) {
             my $lf = index($scan, "\n", $p + 2);
@@ -2722,16 +2728,36 @@ sub yenc_marker_lines {
             next if length($after) and $after =~ /\w/;
             my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
             my $lead = substr($scan, $start, $p - $start);
-            next if $lead =~ /\S/;
-            my $line = substr($scan, $p, ($lf >= 0 ? $lf : $len) - $p);
-            $line =~ s/\r.*//s;
-            push @{$found{$kind}}, [$p, $lead, $line];
+            # Only spaces and tabs may come before a marker, as is_binary()
+            # demands: a line with a bare CR before "=ybegin" must not end the
+            # scan before the real "=ybegin" that follows.
+            next if $lead =~ /[^ \t]/;
+            ($last_p{$kind}, $last_lf{$kind}) = ($p, $lf)
+                if not defined $last_p{$kind} or $p > $last_p{$kind};
+            next if $kind ne 'begin' and @{$found{$kind}};
+            push @{$found{$kind}}, [$p, $lead, marker_line($scan, $p, $lf, $len)];
+            last PASS if @{$found{begin}} > 1;
         }
     }
-    for my $kind (keys %found) {
-        @{$found{$kind}} = sort { $a->[0] <=> $b->[0] } @{$found{$kind}};
+    for my $kind (qw(begin part end)) {
+        my @lines = sort { $a->[0] <=> $b->[0] } @{$found{$kind}};
+        my $p = $last_p{$kind};
+        if ($kind eq 'end' and defined $p and $lines[-1][0] != $p) {
+            my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
+            push @lines, [$p, substr($scan, $start, $p - $start),
+                marker_line($scan, $p, $last_lf{$kind}, $len)];
+        }
+        $found{$kind} = \@lines;
     }
     return $state{yenc_markers} = \%found;
+}
+
+# The marker line starting at $p, without its line end.
+sub marker_line {
+    my ($scan, $p, $lf, $len) = @_;
+    my $line = substr($scan, $p, ($lf >= 0 ? $lf : $len) - $p);
+    $line =~ s/\r.*//s;
+    return $line;
 }
 
 # The lines of one yEnc marker kind whose leading text matches $lead.
@@ -3130,36 +3156,24 @@ sub is_binary {
         return 0;
     }
 
-    # yEnc.  Scan the raw body rather than the lower-cased 4 kB body preview.
-    # Accept attribute order variations and common non-compliant generators.
+    # yEnc.  Any "=ybegin" line at the start of a line makes a yEnc binary:
+    # a text that only quotes one has text before it ("> ").  Its name gives
+    # the file type for the image groups, unless a second "=ybegin" follows:
+    # then no name counts, so a decoy image name cannot cover the real file.
     my $blank = qr/\A[ \t]*\z/;
-    my ($ybegin) = yenc_lines_of('begin', $blank);
+    my ($ybegin, @more) = yenc_lines_of('begin', $blank);
     if (defined $ybegin) {
+        if (@more) {
+            delete $state{file_extension};
+            $state{cache_is_binary} = 'yEnc with repeated =ybegin';
+            return $state{cache_is_binary};
+        }
         my $attrs = substr($ybegin, length '=ybegin');
         my ($name) = $attrs =~ /\bname\s*=\s*(.+?)\s*$/i;
         set_binary_extension($name) if defined $name;
-
-        my $has_size = $attrs =~ /\bsize\s*=\s*\d+/i;
-        my $has_line = $attrs =~ /\bline\s*=\s*\d+/i;
-        my $has_name = $attrs =~ /\bname\s*=\s*\S+/i;
         my $has_part = $attrs =~ /\bpart\s*=\s*\d+/i
             || yenc_lines_of('part', $blank);
-        my $has_end = yenc_lines_of('end', $blank) ? 1 : 0;
-
-        if (($has_size && $has_name && ($has_line || $has_part || $has_end))
-        || ($config{detect_malformed_yenc} && ($has_end || $has_part))) {
-            $state{cache_is_binary} = $has_part ? 'yEnc multipart' : 'yEnc encoded';
-            return $state{cache_is_binary};
-        }
-    }
-
-    # Catch malformed/case-damaged yEnc produced by a few old or custom
-    # posters, while requiring a second marker to reduce false positives in
-    # discussions that merely mention "=ybegin".
-    if ($config{detect_malformed_yenc}
-    and defined $ybegin
-    and (yenc_lines_of('part', $blank) or yenc_lines_of('end', $blank))) {
-        $state{cache_is_binary} = 'Malformed yEnc';
+        $state{cache_is_binary} = $has_part ? 'yEnc multipart' : 'yEnc encoded';
         return $state{cache_is_binary};
     }
 
