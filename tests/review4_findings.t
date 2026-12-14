@@ -115,9 +115,7 @@ is($state{article_bytes}, 0, 'empty wire body');
         'Content-Type' => 'text/html'), '', 'private reply preserves exclusion');
     like(article("https://example.org/\r\n", 'Followup-To' => 'alt.misc'),
         qr/CF-SCORING/, 'public expansion still scored');
-    # OnlyURL on a one-line body: a 16 kB URL and a word.  Before the fix
-    # the host and the \S* after it were split every way: seconds per
-    # article.
+    # OnlyURL on a one-line body: a 16 kB URL and a word, in well under a second.
     my $t0 = Time::HiRes::time();
     article('http://' . ('a' x 16000) . " b\r\n");
     cmp_ok(Time::HiRes::time() - $t0, '<', 1, 'a 16 kB URL and a word: under a second');
@@ -236,5 +234,10 @@ for my $key (qw(phn_exclude refuse_messageids)) {
         'Forged Approval');
     unlike($rej, qr/[\r\n]/, 'a reason quoting a folded header has no line end');
     like($rej, qr/mod\@example\.invalid, +other\@example\.invalid/, 'the text stays readable');
+}
+# A reason cut at its limit never ends inside an escape.
+for my $ch ('\\', '"') {
+    like(policy_quoted_value(('r' x 239) . $ch . 'x', 240), qr/\A"(?:[^"\\]|\\.)*"\z/s,
+        "a reason cut after an escaped $ch stays one quoted value");
 }
 done_testing();

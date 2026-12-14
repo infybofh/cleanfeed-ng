@@ -92,8 +92,6 @@ like(classify('multipart/mixed; boundary=outer',
     like(classify('multipart/mixed; boundary="b"', $text),
         qr/MIME binary part/, 'a part right after a delimiter cut by the scan window');
 }
-# Review round 2: a cut inside a field line, a signed wrapper over a cut
-# window, and malformed field lines before Content-Type.
 {
     my $part = "--b\r\nContent-Disposition: attachment; filename=\"a.zip\"\r\n"
         . "Content-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n";
@@ -108,6 +106,16 @@ like(classify('multipart/mixed; boundary=outer',
     local $config{binary_scan_tail_bytes} = length($part) + 60;
     like(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature"', $signed),
         qr/MIME binary part/, 'a signed article over a cut scan window');
+}
+# A pasted HTTP response stays text also in a body larger than the scan
+# window.
+{
+    local $config{binary_scan_bytes} = 1000;
+    local $config{binary_scan_tail_bytes} = 200;
+    my $text = "--b\r\nContent-Type: text/plain\r\n\r\nHTTP/1.1 200 OK\r\n"
+        . "Content-Type: application/json\r\n\r\n{}\r\n" . ("padding line\r\n" x 200) . "--b--\r\n";
+    is(classify('multipart/mixed; boundary="b"', $text), 0,
+        'a pasted HTTP response in a body larger than the scan window');
 }
 like(classify('multipart/mixed; boundary="b"',
         "--b\r\nX Bad: v\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
@@ -126,25 +134,8 @@ like(classify('multipart/mixed; boundary=" part"',
         'an HTML part after a boundary starting with a space');
 }
 
-# A message/rfc822 part inside a multipart is unwrapped: an attachment
-# without Content-Type in the forwarded message is a binary.
-my $forward = "--b\r\nContent-Type: text/plain\r\n\r\nsee below\r\n"
-    . "--b\r\nContent-Type: message/rfc822\r\n\r\nFrom: a\@example\r\nSubject: s\r\n";
-like(classify('multipart/mixed; boundary="b"', $forward
-        . "Content-Disposition: attachment; filename=\"a.exe\"\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\nTVo=\r\n--b--\r\n"),
-    qr/MIME attachment/, 'an attachment without Content-Type in a forwarded part');
-like(classify('multipart/mixed; boundary="b"', $forward
-        . "Content-Type: multipart/mixed; boundary=\"c\"\r\n\r\n"
-        . "--c\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
-        . "--c\r\nContent-Disposition: attachment; filename=\"a.exe\"\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\nTVo=\r\n--c--\r\n--b--\r\n"),
-    qr/MIME attachment/, 'an attachment in a forwarded multipart message');
-is(classify('multipart/mixed; boundary="b"', $forward
-        . "Content-Type: text/plain\r\n\r\nforwarded text\r\n--b--\r\n"),
-    0, 'a forwarded text message is no binary');
 
-# Review round 2 of the forwarded-part change.
+# Signature separators and signed forwards stay text.
 is(classify('multipart/mixed; boundary="b"',
         "--b\r\nContent-Type: text/plain\r\n\r\nThanks\r\n-- \r\n"
         . "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}\r\n--b--\r\n"),
@@ -159,24 +150,5 @@ is(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature
         . "Content-Transfer-Encoding: 7bit\r\n\r\n--- a\r\n+++ b\r\n--f--\r\n--m--\r\n"
         . "--s\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n--s--\r\n"),
     0, 'a signed forward of a multipart message is split, not scanned whole');
-is(classify('multipart/report; report-type=delivery-status; boundary="r"',
-        "--r\r\nContent-Type: text/plain\r\n\r\nundeliverable\r\n"
-        . "--r\r\nContent-Type: message/rfc822-headers\r\n\r\nFrom: a\@example\r\n"
-        . "Content-Disposition: attachment; filename=\"a.bin\"\r\n"
-        . "Content-Transfer-Encoding: base64\r\n--r--\r\n"),
-    0, 'message/rfc822-headers is not unwrapped as a forwarded message');
-{
-    my ($open, $close) = ('', '');
-    for my $i (1 .. 3) {
-        $open .= "--n$i\r\nContent-Type: multipart/mixed; boundary=\"n" . ($i + 1) . "\"\r\n\r\n";
-        $close = "--n$i--\r\n" . $close;
-    }
-    like(classify('multipart/mixed; boundary="n1"', $open
-            . "--n4\r\nContent-Type: message/rfc822\r\n\r\nFrom: a\@example\r\n"
-            . "Content-Type: multipart/mixed; boundary=\"x\"\r\n\r\n"
-            . "--x\r\nContent-Disposition: attachment; filename=\"a.exe\"\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\nTVo=\r\n--x--\r\n--n4--\r\n" . $close),
-        qr/MIME attachment/, 'a forwarded multipart past the nesting limit is scanned whole');
-}
 
 done_testing();

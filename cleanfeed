@@ -1659,13 +1659,6 @@ sub filter_art {
 
     # regular articles #######################################################
     if (not $hdr{Control}) {
-        # Good Usenet lines are terminated with CRLF
-        # [^\r]\n is tried at every byte; the count runs only when some LF
-        # lacks its CR, which (?<!\r)\n finds from the LFs alone.
-        $state{badlines} = 0;
-        if ($hdr{__BODY__} =~ /(?<!\r)\n/) {
-            $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
-        }
         # lowercase some headers for later
         undef %lch;
         if (not defined $hdr{From} or $hdr{From} eq '') {
@@ -1932,8 +1925,8 @@ sub filter_art {
         # Some consider <img> tags as a greater evil than other HTML.
         if ($config{block_html_images}
         and $lch{'content-type'} !~ m#text/plain#) {
-            # The case-insensitive pattern is tried at every byte; a cheap
-            # search for "<img" in any case comes first.
+            # A search for "<img" in any case is cheaper (Perl 5.26) and
+            # comes first.
             if ($hdr{__BODY__} =~ /<[iI][mM][gG]/
                     and $hdr{__BODY__} =~ /\<img$hws+src/i) {
                 my $rej = reject('HTML Image Tags', 'HTML', 'html.image');
@@ -2245,7 +2238,6 @@ sub filter_art {
 
             $score .= "!!SubImage" if $state{lines} < 30
                 and $lch{subject}=~ /\w\.(?:jpe?g|gif)/;
-            $score .= "!!MalfLines($state{badlines})" if $state{badlines} > 0;
             $score .= "!!!NoOrg" if $lch{organization} =~ /<no organization>/;
             $score .= "!!!!!!!StealthOrg" if $lch{organization} =~ /$stealthURL/o;
             $score .= "!!!!!MIDDigit" if $hdr{'Message-ID'}=~/^<(?:\d{8}\.?\d{4}|\d{4,5})\@/;
@@ -2259,11 +2251,8 @@ sub filter_art {
                 $score .= "!!HTMLAlternate" if $body =~ /^content-type:$hws+multipart\/alternative/m;
             };
 
-            #$score .= "!CR" if $body =~ /\r/;
-            $score .= "!!!2CR" if $body =~ /\r\r/;
             # Fifteen line ends in a row.  Such a run always holds an empty
-            # line (\n\r?\n), which Perl finds from the newlines alone;
-            # (\r?\n){15} was tried at every byte, about 15 ms on 1 MB.
+            # line (\n\r?\n), a cheaper search that comes first.
             $score .= "!!Newlines"
                 if $hdr{__BODY__} =~ /\n\r?\n/
                 and $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
@@ -2278,8 +2267,7 @@ sub filter_art {
             $score .= "!!!PowerPost" if $hdr{'X-Newsposter'} and not $gr{binary};
 
             # only URL.  The host and the \S* after it end at the same white
-            # space whatever their split, so try that split once: one 16 kB
-            # line split every way took seconds.
+            # space whatever their split, so the atomic group tries one split.
             $score .= "!!!!!!OnlyURL"
                 if $state{lines} < 3 and $body =~ /^$hws*(?>$url3\S*)$hws*\r?$/o;
 
@@ -2467,7 +2455,7 @@ sub filter_art {
         }
 
         if ($config{block_late_cancels}
-                and $hdr{Control} =~ /^cancel$hws+(\S+)/i) {
+                and $hdr{Control} =~ /^cancel$hws+(.+)$/i) {
             if ($MIDhistory->check($1)) {
                 my $rej = reject('Cancel for rejected article');
                 return $rej if defined $rej and $rej ne '';
@@ -2703,22 +2691,27 @@ sub binary_scan_body {
     if (length($raw) <= $head_bytes + $tail_bytes) {
         $state{binary_scan_body} = $raw;
     } else {
-        $state{binary_scan_body} = substr($raw, 0, $head_bytes)
-            . "\n" . substr($raw, -$tail_bytes);
+        # Cut at whole lines: the join is then a blank line, which the MIME
+        # checks read as the end of a header block, not as text.
+        my $head = substr($raw, 0, $head_bytes);
+        my $tail = substr($raw, -$tail_bytes);
+        my $nl = rindex($head, "\n");
+        substr($head, $nl + 1) = '' if $nl >= 0;
+        $nl = index($tail, "\n");
+        $tail = substr($tail, $nl + 1) if $nl >= 0;
+        $state{binary_scan_body} = $head . "\n" . $tail;
     }
     return $state{binary_scan_body};
 }
 
 # The =ybegin, =ypart and =yend lines of the whole body, in any case, in
-# order: [position, text before the marker on its line, the line from the
-# marker to its end].  One index() pass over "=y" and "=Y" replaces regexes
-# with a leading (?:\A|\n) alternative and /i, which Perl tried at every byte
-# of the scan window: about 90 ms per 1 MB yEnc post.  The pass covers the
+# order: [position, the line from the marker to its end].  Only spaces and
+# tabs may come before a marker.  One index() pass over "=y" and "=Y" finds
+# them; a regex with /i would be tried at every byte.  The pass covers the
 # whole body, not only the head and tail window: a yEnc block placed after
 # binary_scan_bytes of padding is decoded by readers all the same.  Inside
 # yEnc data "=" only starts an escape of a few fixed bytes, never "y", so
-# the pass stays cheap.  is_binary() and encoding_findings() apply their own
-# rule to the leading text.
+# the pass stays cheap.
 sub yenc_marker_lines {
     return $state{yenc_markers} if $state{yenc_markers};
     my $scan = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
@@ -2729,9 +2722,9 @@ sub yenc_marker_lines {
     # decoy name before the real file.  Of the other kinds the callers read
     # the first line and the last "=yend"; repeats of those must not end the
     # scan, or they would hide a "=ybegin" after them.
-    my (%last_p, %last_lf);
-    # Both callers want only blank text before the marker, so at most the
-    # first "=y" or "=Y" of a line can count: after a hit the search goes on
+    my ($end_p, $end_lf);
+    # Only blank text may come before the marker, so at most the first
+    # "=y" or "=Y" of a line can count: after a hit the search goes on
     # at the next line.  Each line is then looked at once per pass, and a
     # line full of "=ybegin " tokens costs no more than any other line.
     PASS: for my $y ('=y', '=Y') {
@@ -2744,28 +2737,21 @@ sub yenc_marker_lines {
             my $after = substr($scan, $p + 2 + length($kind), 1);
             next if length($after) and $after =~ /\w/;
             my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
-            my $lead = substr($scan, $start, $p - $start);
-            # Only spaces and tabs may come before a marker, as is_binary()
-            # demands: a line with a bare CR before "=ybegin" must not end the
-            # scan before the real "=ybegin" that follows.
-            next if $lead =~ /[^ \t]/;
-            ($last_p{$kind}, $last_lf{$kind}) = ($p, $lf)
-                if not defined $last_p{$kind} or $p > $last_p{$kind};
+            # A line with a bare CR before "=ybegin" must not end the scan
+            # before the real "=ybegin" that follows.
+            next if substr($scan, $start, $p - $start) =~ /[^ \t]/;
+            ($end_p, $end_lf) = ($p, $lf)
+                if $kind eq 'end' and (not defined $end_p or $p > $end_p);
             next if $kind ne 'begin' and @{$found{$kind}};
-            push @{$found{$kind}}, [$p, $lead, marker_line($scan, $p, $lf, $len)];
+            push @{$found{$kind}}, [$p, marker_line($scan, $p, $lf, $len)];
             last PASS if @{$found{begin}} > 1;
         }
     }
     for my $kind (qw(begin part end)) {
-        my @lines = sort { $a->[0] <=> $b->[0] } @{$found{$kind}};
-        my $p = $last_p{$kind};
-        if ($kind eq 'end' and defined $p and $lines[-1][0] != $p) {
-            my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
-            push @lines, [$p, substr($scan, $start, $p - $start),
-                marker_line($scan, $p, $last_lf{$kind}, $len)];
-        }
-        $found{$kind} = \@lines;
+        $found{$kind} = [sort { $a->[0] <=> $b->[0] } @{$found{$kind}}];
     }
+    push @{$found{end}}, [$end_p, marker_line($scan, $end_p, $end_lf, $len)]
+        if defined $end_p and $found{end}[-1][0] != $end_p;
     return $state{yenc_markers} = \%found;
 }
 
@@ -2777,10 +2763,10 @@ sub marker_line {
     return $line;
 }
 
-# The lines of one yEnc marker kind whose leading text matches $lead.
+# The lines of one yEnc marker kind.
 sub yenc_lines_of {
-    my ($kind, $lead) = @_;
-    return map { $_->[2] } grep { $_->[1] =~ $lead } @{yenc_marker_lines()->{$kind}};
+    my ($kind) = @_;
+    return map { $_->[1] } @{yenc_marker_lines()->{$kind}};
 }
 
 sub set_binary_extension {
@@ -2823,8 +2809,7 @@ sub mime_ct_params {
     }
     # Every "name=" in text that did not parse is untrusted, also after a
     # comment, inside a stray quote or with a comment before the "=".  Keep
-    # the quantifiers greedy: on 64 KB of name characters this form takes
-    # under 0.1 s, the possessive "++" form 6 s (Perl 5.40) to 11 s (5.26).
+    # the quantifiers greedy: the possessive "++" form is far slower here.
     my $untrust = sub {
         my ($text) = @_;
         while ($text =~ /([^\s=;"()]+)\s*(?:\([^()]*\)\s*)*=/g) {
@@ -2962,12 +2947,7 @@ sub mime_binary_type {
     # A header block glued to a line of ordinary text is text, such as an
     # HTTP response pasted into a text part.  Blocks after a delimiter, a
     # blank line or the start of the body still count, and so do blocks
-    # longer than the look-back.  In a scan window that joins the head and
-    # the tail of a large body every block counts: lines next to the join
-    # are cut.
-    my $raw_length = defined $hdr{__BODY__} ? length $hdr{__BODY__} : 0;
-    my $window_cut = $raw_length > ($config{binary_scan_bytes} || 262144)
-        + ($config{binary_scan_tail_bytes} || 16384);
+    # longer than the look-back.
     my $part_type;
     while ($scan =~ /(?:\A|\r?\n)Content-Type:\s*([^\r\n]+)(?:\r?\n[ \t]+[^\r\n]+)*\r?\n(?:[!-9;-~]+:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*\r?\n){0,30}/ig) {
         my ($ct, $match, $match_start) = ($1, $&, $-[0]);
@@ -2976,7 +2956,7 @@ sub mime_binary_type {
         # The file name may be in any field of the part header, before or
         # after Content-Type: take the whole header block around it.
         my ($before, $after_text) = mime_fields_before($scan, $match_start);
-        next if $after_text and not $window_cut;
+        next if $after_text;
         my $block = $before . $match;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
@@ -3023,34 +3003,18 @@ sub mime_binary_type {
         # A nested multipart part is split at its own boundary, so that a
         # disposition and an encoding count only in the same part header.
         # The fallback over the whole text stays for a nested part whose
-        # boundary is missing or that lies past the nesting limit.  Four
-        # levels cover signed over mixed over a forwarded message over its
-        # own multipart.
+        # boundary is missing or that lies past the nesting limit.  Three
+        # nesting levels are plenty for mail and news clients (signed over
+        # mixed over alternative).
         # __SUB__ recurses without a closure that refers to itself (which
         # would leak one closure per article).
-        my $container_ct = qr{^(?:multipart/|message/rfc822(?:\s|;|\z))}i;
+        my $container_ct = qr{^multipart/}i;
         my $nested_parts = sub {
             use feature 'current_sub';
             my ($ct, $text, $depth) = @_;
             return 0 unless defined $text;
-            # A forwarded message part: its own header decides, or its own
-            # multipart body when it has one.
-            if ($ct =~ m{^message/rfc822(?:\s|;|\z)}i) {
-                my ($in_hdr, $in_body) = split /\r?\n\r?\n/, $text, 2;
-                return 0 unless defined $in_hdr;
-                (my $in_unfolded = $in_hdr) =~ s/\r?\n[ \t]+/ /g;
-                my ($in_ct) = $in_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                my $hit;
-                if (defined $in_ct and $in_ct =~ $container_ct) {
-                    return __SUB__->($in_ct, $in_body, $depth + 1) if $depth <= 4;
-                    $hit = $fallback_attachment->($in_body);
-                } else {
-                    $hit = $part_is_attachment->($in_unfolded);
-                }
-                return $image_only->($hit) ? $hit : 0;
-            }
             my $inner = mime_ct_params($ct)->{boundary};
-            unless (defined $inner and length $inner and $depth <= 4
+            unless (defined $inner and length $inner and $depth <= 3
                     and $text =~ /(?:\A|\r?\n)--\Q$inner\E[ \t]*(?:\r?\n|\z)/) {
                 my $hit = $fallback_attachment->($text);
                 return $image_only->($hit) ? $hit : 0;
@@ -3115,23 +3079,6 @@ sub mime_binary_type {
                 my $hit = $part_is_attachment->($unfolded);
                 return $hit if $image_only->($hit);
             }
-            # When binary_scan_body() omitted the middle of a large body, an
-            # attachment's delimiter can lie in the gap while its headers lie
-            # in the tail before the next delimiter.
-            my $raw = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
-            my $head_bytes = $config{binary_scan_bytes} || 262144;
-            my $tail_bytes = $config{binary_scan_tail_bytes} || 16384;
-            if (length($raw) > $head_bytes + $tail_bytes) {
-                my $tail = substr($raw, -$tail_bytes);
-                my ($before_delim) = split /(?:\A|\r?\n)--\Q$boundary\E(?:--)?[ \t]*(?:\r?\n|\z)/, $tail, 2;
-                if (defined $before_delim
-                    and $before_delim =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b/i) {
-                    for my $block (split /\r?\n\r?\n/, $before_delim) {
-                        my $hit = $part_is_attachment->($block);
-                        return $hit if $image_only->($hit);
-                    }
-                }
-            }
         } else {
             my $hit = $fallback_attachment->($scan);
             return $hit if $image_only->($hit);
@@ -3170,8 +3117,7 @@ sub is_binary {
     # a text that only quotes one has text before it ("> ").  Its name gives
     # the file type for the image groups, unless a second "=ybegin" follows:
     # then no name counts, so a decoy image name cannot cover the real file.
-    my $blank = qr/\A[ \t]*\z/;
-    my ($ybegin, @more) = yenc_lines_of('begin', $blank);
+    my ($ybegin, @more) = yenc_lines_of('begin');
     if (defined $ybegin) {
         if (@more) {
             delete $state{file_extension};
@@ -3182,7 +3128,7 @@ sub is_binary {
         my ($name) = $attrs =~ /\bname\s*=\s*(.+?)\s*$/i;
         set_binary_extension($name) if defined $name;
         my $has_part = $attrs =~ /\bpart\s*=\s*\d+/i
-            || yenc_lines_of('part', $blank);
+            || yenc_lines_of('part');
         $state{cache_is_binary} = $has_part ? 'yEnc multipart' : 'yEnc encoded';
         return $state{cache_is_binary};
     }
@@ -3777,10 +3723,9 @@ sub encoding_findings {
             'Base64 transfer encoding declared but no plausible payload was found'];
     }
 
-    my $space = qr/\A\s*\z/;
-    my @begin_lines = yenc_lines_of('begin', $space);
-    my @part_lines  = yenc_lines_of('part', $space);
-    my @end_lines   = yenc_lines_of('end', $space);
+    my @begin_lines = yenc_lines_of('begin');
+    my @part_lines  = yenc_lines_of('part');
+    my @end_lines   = yenc_lines_of('end');
 
     if (@begin_lines && !@end_lines) {
         push @findings, ['yenc.structure.missing_end', '=ybegin found without a matching =yend'];
@@ -4070,9 +4015,9 @@ sub header_line_exceeds_limit {
     my ($limit) = @_;
     return 0 if !$limit;
 
-    # INN normally gives unfolded header values, but local hooks and unusual
-    # articles can still contain embedded newlines.  Inspect each value directly
-    # instead of joining the entire header hash into a temporary large scalar.
+    # innd hands header values over as received, folds included.  Inspect
+    # each value directly instead of joining the entire header hash into a
+    # temporary large scalar.
     for my $key (keys %hdr) {
         next if $key =~ /\A__.*__\z/;
         my $value = $hdr{$key};
@@ -5649,17 +5594,8 @@ sub new {
     return $self;
 }
 
-# innd treats the domain of a Message-ID case-insensitively when it looks
-# one up (HashMessageID() in lib/hash.c): key the history the same way.
-sub key {
-    my ($elem) = @_;
-    $elem =~ s/(\@[^>]*)/lc $1/e if defined $elem;
-    return $elem;
-}
-
 sub add {
     my ($self, $elem) = @_;
-    $elem = key($elem);
 
     # A lifetime of 0 keeps nothing.
     return unless $self->{maxlife} > 0;
@@ -5668,7 +5604,6 @@ sub add {
 
 sub check {
     my ($self, $elem) = @_;
-    $elem = key($elem);
 
     # An ID past its lifetime counts as absent, also before the next trim.
     return 0 unless $self->{maxlife} > 0;
