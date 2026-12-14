@@ -148,6 +148,13 @@ for my $case (@cases) {
     like(filter_control('cancel <t3@EXAMPLE.INVALID> '), qr/Cancel for rejected article/,
         'late cancel: a domain in capitals and a trailing space');
 }
+# innd skips white space between Path entries; so must the path lists.
+for my $path ("peer.example! rogue.example !not-for-mail",
+              "peer.example!\r\n rogue.example!not-for-mail") {
+    like(filter_control('cancel <t9@example.invalid>', Path => $path),
+        qr/Cancel with rogue\.example in path/, 'bad cancel path with white space in Path');
+}
+
 # Each control check reports its documented reason code, and the
 # Supersedes check does not take its code from the verb's spelling.
 my $approved = { Approved => 'admin@example.invalid' };

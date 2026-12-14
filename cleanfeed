@@ -1437,12 +1437,15 @@ sub filter_art {
 
     # innd also hands the other header fields over as received.  A Control
     # field may be folded or padded, and controlchan unfolds it before it
-    # acts.  Check it as controlchan reads it; hooks see the same copy.
+    # acts; innd skips white space between the entries of a Path.  Check
+    # them as innd and controlchan read them; hooks see the same copies.
     local $hdr{Control} = $hdr{Control} if defined $hdr{Control};
     if (defined $hdr{Control}) {
         $hdr{Control} =~ s/\r?\n[ \t]+/ /g;
         $hdr{Control} =~ s/\A\s+|\s+\z//g;
     }
+    local $hdr{Path} = $hdr{Path} if defined $hdr{Path};
+    $hdr{Path} =~ s/\s+//g if defined $hdr{Path};
 
     # count the lines in the article - late-model INN does this for us.
     if (defined $hdr{__LINES__}) {
