@@ -3104,13 +3104,6 @@ sub is_binary {
         return $state{cache_is_binary};
     }
 
-    # A base64-encoded text/* article is text, not a misplaced binary.
-    if (($hdr{'Content-Transfer-Encoding'} || '') =~ /^\s*base64\s*$/i
-    and ($hdr{'Content-Type'} || '') =~ /^\s*text\//i) {
-        $state{cache_is_binary} = 0;
-        return 0;
-    }
-
     # yEnc.  Scan the raw body rather than the lower-cased 4 kB body preview.
     # Accept attribute order variations and common non-compliant generators.
     my $blank = qr/\A[ \t]*\z/;
@@ -3160,6 +3153,16 @@ sub is_binary {
     /ox) {
         $state{cache_is_binary} = 'uuencoded multi-part';
         return $state{cache_is_binary};
+    }
+
+    # A base64-encoded text/* article is text, not a misplaced binary: its
+    # lines must not count as raw Base64.  The yEnc and uuencode checks
+    # above still run, so these headers cannot carry such a binary into a
+    # text group (a Base64 body has no "=ybegin" or "begin 644" line).
+    if (($hdr{'Content-Transfer-Encoding'} || '') =~ /^\s*base64\s*$/i
+    and ($hdr{'Content-Type'} || '') =~ /^\s*text\//i) {
+        $state{cache_is_binary} = 0;
+        return 0;
     }
 
     # Heuristic for raw Base64 without MIME headers.

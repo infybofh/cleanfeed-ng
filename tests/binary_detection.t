@@ -57,6 +57,12 @@ like(classify(content_type => 'multipart/mixed; boundary=x', body => "--x\nConte
      qr/^MIME binary part/, 'short multipart MIME binary detected');
 is(classify(content_type => 'text/plain', cte => 'base64', body => "SGVsbG8=\n"), 0,
    'base64 text/plain is not classified as binary');
+like(classify(content_type => 'text/plain', cte => 'base64',
+        body => "=ybegin line=128 size=3 name=a.rar\nabc\n=yend size=3\n"),
+    qr/^yEnc/, 'text/plain and base64 headers do not hide a yEnc body');
+ok(classify(content_type => 'text/plain', cte => 'base64',
+        body => "begin 644 payload.exe\n" . ("M" . ("A" x 60) . "\n") x 4),
+    'text/plain and base64 headers do not hide a uuencoded body');
 is(classify(body => "This article discusses the literal marker =ybegin in prose.\n"), 0,
    'mere inline mention of ybegin is not a binary');
 is(classify(body => "=ybegin is discussed here without attributes or terminator\n"), 0,

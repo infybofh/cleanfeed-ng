@@ -2,6 +2,15 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- `Content-Type: text/plain` with `Content-Transfer-Encoding: base64` let
+  a yEnc or uuencoded body pass as text: is_binary() returned before
+  those checks.  The exemption now only keeps the lines of a Base64 text
+  body from counting as raw Base64.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of
