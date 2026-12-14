@@ -1641,8 +1641,12 @@ sub filter_art {
     # regular articles #######################################################
     if (not $hdr{Control}) {
         # Good Usenet lines are terminated with CRLF
+        # [^\r]\n is tried at every byte; the count runs only when some LF
+        # lacks its CR, which (?<!\r)\n finds from the LFs alone.
         $state{badlines} = 0;
-        $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
+        if ($hdr{__BODY__} =~ /(?<!\r)\n/) {
+            $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
+        }
         # lowercase some headers for later
         undef %lch;
         if (not defined $hdr{From} or $hdr{From} eq '') {
@@ -1909,7 +1913,10 @@ sub filter_art {
         # Some consider <img> tags as a greater evil than other HTML.
         if ($config{block_html_images}
         and $lch{'content-type'} !~ m#text/plain#) {
-            if ($hdr{__BODY__} =~ /\<img$hws+src/i) {
+            # The case-insensitive pattern is tried at every byte; a cheap
+            # search for "<img" in any case comes first.
+            if ($hdr{__BODY__} =~ /<[iI][mM][gG]/
+                    and $hdr{__BODY__} =~ /\<img$hws+src/i) {
                 my $rej = reject('HTML Image Tags', 'HTML', 'html.image');
                 return $rej if defined $rej and $rej ne '';
             }
@@ -2240,13 +2247,13 @@ sub filter_art {
             # every byte, about 15 ms on a 1 MB body.
             $score .= "!!Newlines"
                 if (index($hdr{__BODY__}, "\n\n") >= 0
-                    or index($hdr{__BODY__}, "\r\n\r\n") >= 0
                     or index($hdr{__BODY__}, "\n\r\n") >= 0)
                 and $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
-            # Every phone match holds [89]\d\d, a pattern Perl starts from
-            # its first character; $phone starts with \b and is tried at every
-            # byte of the preview.
-            $score .= "!!Phone" if $body =~ /[89]\d\d/ and $body =~ /$phone/;
+            # Every phone match holds [89]\d\d and four digits in a row,
+            # patterns Perl starts from their first character; $phone starts
+            # with \b or a class of common bytes and is tried almost everywhere.
+            $score .= "!!Phone"
+                if $body =~ /[89]\d\d/ and $body =~ /\d{4}/ and $body =~ /$phone/;
             # Score rates per minute (1.99/m or 1.99 per min)
             $score .= "!!!Rate"
                 if $body =~ /\d\.\d{2}\s?(?:[\\\/]\s?m|$hws+per\bmin)/;
