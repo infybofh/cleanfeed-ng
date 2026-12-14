@@ -1435,6 +1435,15 @@ sub filter_art {
         $hdr{__BODY__} =~ s/^\.(?=\.)//mg;
     }
 
+    # innd also hands the other header fields over as received.  A Control
+    # field may be folded or padded, and controlchan unfolds it before it
+    # acts.  Check it as controlchan reads it; hooks see the same copy.
+    local $hdr{Control} = $hdr{Control} if defined $hdr{Control};
+    if (defined $hdr{Control}) {
+        $hdr{Control} =~ s/\r?\n[ \t]+/ /g;
+        $hdr{Control} =~ s/\A\s+|\s+\z//g;
+    }
+
     # count the lines in the article - late-model INN does this for us.
     if (defined $hdr{__LINES__}) {
         $state{lines} = $hdr{__LINES__};
@@ -2450,7 +2459,7 @@ sub filter_art {
         }
 
         if ($config{block_late_cancels}
-                and $hdr{Control} =~ /^cancel$hws+(.+)$/i) {
+                and $hdr{Control} =~ /^cancel$hws+(\S+)/i) {
             if ($MIDhistory->check($1)) {
                 my $rej = reject('Cancel for rejected article');
                 return $rej if defined $rej and $rej ne '';
@@ -5581,8 +5590,17 @@ sub new {
     return $self;
 }
 
+# innd treats the domain of a Message-ID case-insensitively when it looks
+# one up (HashMessageID() in lib/hash.c): key the history the same way.
+sub key {
+    my ($elem) = @_;
+    $elem =~ s/(\@[^>]*)/lc $1/e if defined $elem;
+    return $elem;
+}
+
 sub add {
     my ($self, $elem) = @_;
+    $elem = key($elem);
 
     # A lifetime of 0 keeps nothing.
     return unless $self->{maxlife} > 0;
@@ -5591,6 +5609,7 @@ sub add {
 
 sub check {
     my ($self, $elem) = @_;
+    $elem = key($elem);
 
     # An ID past its lifetime counts as absent, also before the next trim.
     return 0 unless $self->{maxlife} > 0;
