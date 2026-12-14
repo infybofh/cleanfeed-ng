@@ -19,6 +19,11 @@ All notable changes to cleanfeed-ng are documented here.
   stored every line and cost the filter about 0.3 s per article (since
   2026.12.9-gw); the scan now ends at the second `=ybegin` line.
 
+### Documentation
+
+- `UPGRADING.md`: a fully excluded 1 MB article costs 0.1 to 0.3 ms, not
+  under 0.1 ms, because innd's wire format is undone first.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of
