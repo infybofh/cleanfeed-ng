@@ -2,11 +2,20 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
-## Unreleased
+## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
-Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
+2026.12.8-gw plus the fixes from the third Astra 6.3 review of
+2026.12.8-gw, the fixes for upstream review 4 and the binary scan speed
+work. See `RELEASE-NOTES-2026.12.9-gw.md` and `UPGRADING.md`.
 
 ### Fixed
+
+- Fixes for the 21 findings of upstream review 4: the filter works on
+  the article without NNTP dot stuffing and terminator, MIME part
+  boundaries and extended `filename*` parameters are respected, posting
+  identities are kept apart and EMP counters age before the next hit,
+  group flags, hook decisions and list appends stay independent, and
+  `badurl.py` de-duplicates manual hosts by their normalized name.
 
 - Binary checks scanned a 1 MB yEnc post with regexes Perl tried at every
   byte: about 50 to 140 ms per post in the filter.  The yEnc marker lines

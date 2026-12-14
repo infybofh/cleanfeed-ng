@@ -16,7 +16,7 @@
 
 `cleanfeed-ng` is a maintained, lightweight continuation of the historical Cleanfeed filter for the Perl filtering interface of INN `innd`. It is designed for server-to-server Usenet transit filtering, with particular attention to predictable behaviour, low overhead, safe configuration changes, and useful diagnostics.
 
-> **Current release:** `2026.12.8-gw` — go-while/cleanfeed-ng fork release: upstream `2026.10.1` plus the fixes listed in `RELEASE-NOTES-2026.12.2-gw.md` to `RELEASE-NOTES-2026.12.8-gw.md`; see `UPGRADING.md` before upgrading.  
+> **Current release:** `2026.12.9-gw` — go-while/cleanfeed-ng fork release: upstream `2026.10.1` plus the fixes listed in `RELEASE-NOTES-2026.12.2-gw.md` to `RELEASE-NOTES-2026.12.9-gw.md`; see `UPGRADING.md` before upgrading.  
 > **Runtime:** Perl 5.26 or newer.
 
 > [!IMPORTANT]
@@ -180,7 +180,7 @@ reload. A successful first article after load or reload produces a one-time
 runtime line similar to:
 
 ```text
-filter: cleanfeed-ng runtime version=2026.12.8-gw perl=v5.38.2 initialization=ok ...
+filter: cleanfeed-ng runtime version=2026.12.9-gw perl=v5.38.2 initialization=ok ...
 ```
 
 The version printed by `perl -V` in an interactive shell may differ from the

@@ -11,7 +11,9 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
-## Unreleased (binary scan speed)
+## 2026.12.9-gw
+
+### Binary scan speed
 
 - yEnc marker lines (`=ybegin`, `=ypart`, `=yend`) are searched in the
   whole body, not only in the first `binary_scan_bytes` and the last
@@ -26,11 +28,11 @@ version, and run `cleanfeed-admin.pl --check-config`.
   140 ms (measured on test VMs). A fully excluded article still costs
   far less (under 0.1 ms in our tests) and skips all checks; that needs
   every Newsgroups and Followup-To group to match `allexclude`. Before
-  removing an exclusion
-  kept for speed, measure CPU use and throughput on your own traffic;
-  removing it also enables checks that were skipped before.
+  removing an exclusion kept for speed, measure CPU use and throughput
+  on your own traffic; removing it also enables checks that were skipped
+  before.
 
-## Unreleased (upstream review 4)
+### Upstream review 4
 
 - The filter and local hooks see the article body with NNTP dot stuffing
   and the final terminator removed. Body size limits still include line
@@ -45,7 +47,7 @@ version, and run `cleanfeed-admin.pl --check-config`.
 - A single UTF-8 or US-ASCII `filename*` can supply an image extension.
   Conflicting or duplicate filename parameters do not grant an exception.
 
-## Unreleased (fixes from the third Astra review of 2026.12.8-gw)
+### Fixes from the third Astra review of 2026.12.8-gw
 
 - A rejection that `local_filter_reject` suppresses, or that a trusted
   list bypasses, no longer ends filtering at about thirty checks (site
