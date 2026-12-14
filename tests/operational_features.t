@@ -1173,6 +1173,17 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
     is($main::Bad_Subject, '^Unreadable list rule$', 'repaired regex list loads at the next poll');
     ok($Bad_Hosts{'unreadable.example.invalid'}, 'repaired token list loads at the next poll');
     ok(!bad_files_changed(), 'readable lists are not reloaded again');
+    chmod 0000, "$dir/$_" or die $! for keys %lists;
+    {
+        local $> = $> == 0 ? 65534 : $>;
+        read_hashes();
+    }
+    is($main::Bad_Subject, '^Unreadable list rule$', 'transient open failure keeps live regex list');
+    ok(defined $main::Bad_Subject_RE && 'Unreadable list rule' =~ $main::Bad_Subject_RE,
+        'compiled regex remains active');
+    ok($Bad_Hosts{'unreadable.example.invalid'}, 'transient open failure keeps live hash list');
+    ok(bad_files_changed(), 'unreadable live list still retries at the next poll');
+    chmod 0644, "$dir/$_" or die $! for keys %lists;
 }
 
 # The injecting host is read from Injection-Info/X-Trace for every TLD.
