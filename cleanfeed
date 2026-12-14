@@ -2688,15 +2688,19 @@ sub binary_scan_body {
     return $state{binary_scan_body};
 }
 
-# The =ybegin, =ypart and =yend lines of the scan window, in any case, in
+# The =ybegin, =ypart and =yend lines of the whole body, in any case, in
 # order: [position, text before the marker on its line, the line from the
 # marker to its end].  One index() pass over "=y" and "=Y" replaces regexes
 # with a leading (?:\A|\n) alternative and /i, which Perl tried at every byte
-# of the window: about 90 ms per 1 MB yEnc post.  is_binary() and
-# encoding_findings() apply their own rule to the leading text.
+# of the scan window: about 90 ms per 1 MB yEnc post.  The pass covers the
+# whole body, not only the head and tail window: a yEnc block placed after
+# binary_scan_bytes of padding is decoded by readers all the same.  Inside
+# yEnc data "=" only starts an escape of a few fixed bytes, never "y", so
+# the pass stays cheap.  is_binary() and encoding_findings() apply their own
+# rule to the leading text.
 sub yenc_marker_lines {
     return $state{yenc_markers} if $state{yenc_markers};
-    my $scan = binary_scan_body();
+    my $scan = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
     my $len = length $scan;
     my %found = (begin => [], part => [], end => []);
     for my $y ('=y', '=Y') {

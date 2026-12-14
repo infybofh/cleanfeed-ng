@@ -41,6 +41,16 @@ ok(classify(body => "intro\n=ybegin part=1 line=128 size=100 name=a.bin\n=ypart 
    'multipart yEnc detected');
 ok(classify(body => ("ordinary text\n" x 500) . "=ybegin line=128 size=3 name=late.bin\nabc\n=yend size=3\n"),
    'yEnc marker beyond old 4 kB preview detected');
+# A yEnc block between padding that fills the whole head and tail scan
+# window (binary_scan_bytes 256 kB, binary_scan_tail_bytes 16 kB) is still
+# decoded by readers, so it must still be found.
+ok(classify(body => ("ordinary text line\n" x 20000)
+                   . "=ybegin line=128 size=3 name=hidden.rar\nabc\n=yend size=3 crc32=00000000\n"
+                   . ("trailing text\n" x 2000)),
+   'yEnc block between head and tail padding detected');
+is(classify(body => ("ordinary text line\n" x 20000) . "the marker =ybegin only in prose\n"
+                   . ("trailing text\n" x 2000)),
+   0, 'prose mention of =ybegin after padding is not a binary');
 like(classify(content_type => 'application/octet-stream; name="x.zip"', cte => 'base64', body => "QUJDRA==\n"),
      qr/^MIME binary/, 'short top-level MIME binary detected');
 like(classify(content_type => 'multipart/mixed; boundary=x', body => "--x\nContent-Type: application/zip; name=\"x.zip\"\nContent-Transfer-Encoding: base64\n\nQUJDRA==\n--x--\n"),
