@@ -38,7 +38,6 @@ for my $case (['multipart/mixed; x-boundary="real"', 'mime.multipart.boundary_mi
 }
 delete @state{qw(binary_scan_body yenc_markers)};
 
-delete @state{qw(binary_scan_body yenc_markers)};
 # In multipart yEnc, =ybegin size is the complete file and =yend size is this part.
 $hdr{__BODY__}="=ybegin part=2 total=20 line=128 size=488636416 name=x.bin\n=ypart begin=250001 end=500000\nabc\n=yend size=250000 part=2 pcrc32=12345678\n";
 @f=encoding_findings();

@@ -290,7 +290,7 @@ sub get_config {
     binaries_in_mod_groups => 0,    # allow binaries in moderated groups?
     max_base64_lines => 150,    # Allow x bare Base64 lines in non-bin grps
     binary_scan_bytes => 262144,# Scan this many bytes from article start
-    binary_scan_tail_bytes => 16384, # Also scan tail (yEnc terminators)
+    binary_scan_tail_bytes => 16384, # Also scan tail (MIME part headers)
     detect_mime_binaries => 1,  # Detect MIME binary attachments, even if short
     detect_malformed_yenc => 1, # Catch common non-compliant yEnc variants
 
@@ -2572,7 +2572,8 @@ sub base64_prefix_bytes {
 }
 
 # Build a bounded scan window.  Binary markers normally occur near the start,
-# but yEnc terminators and MIME part headers can also be useful near the end.
+# but MIME part headers can also be useful near the end.  yEnc marker lines
+# are searched in the whole body instead (yenc_marker_lines()).
 # Avoid copying an arbitrarily large article into another full-size scalar.
 # Return the normalized prefix exposed to administrator-supplied body and URL
 # regexes.  This helper deliberately preserves the historical Cleanfeed
@@ -2705,22 +2706,25 @@ sub yenc_marker_lines {
     my $scan = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
     my $len = length $scan;
     my %found = (begin => [], part => [], end => []);
+    # Both callers want only blank text before the marker, so at most the
+    # first "=y" or "=Y" of a line can count: after a hit the search goes on
+    # at the next line.  Each line is then looked at once per pass, and a
+    # line full of "=ybegin " tokens costs no more than any other line.
     for my $y ('=y', '=Y') {
         my $pos = 0;
         while ((my $p = index($scan, $y, $pos)) >= 0) {
-            $pos = $p + 2;
+            my $lf = index($scan, "\n", $p + 2);
+            $pos = $lf >= 0 ? $lf + 1 : $len;
             my ($kind) = lc(substr($scan, $p + 2, 5)) =~ /\A(begin|part|end)/
                 or next;
             my $after = substr($scan, $p + 2 + length($kind), 1);
             next if length($after) and $after =~ /\w/;
             my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
-            my $cr = index($scan, "\r", $p);
-            my $lf = index($scan, "\n", $p);
-            my $end = $len;
-            $end = $cr if $cr >= 0 and $cr < $end;
-            $end = $lf if $lf >= 0 and $lf < $end;
-            push @{$found{$kind}}, [$p, substr($scan, $start, $p - $start),
-                substr($scan, $p, $end - $p)];
+            my $lead = substr($scan, $start, $p - $start);
+            next if $lead =~ /\S/;
+            my $line = substr($scan, $p, ($lf >= 0 ? $lf : $len) - $p);
+            $line =~ s/\r.*//s;
+            push @{$found{$kind}}, [$p, $lead, $line];
         }
     }
     for my $kind (keys %found) {
@@ -3961,9 +3965,6 @@ sub apply_finding_set {
     return '';
 }
 
-# Compiled line-length regexes of line_exceeds_limit(), by limit.
-my %Line_Limit_RE;
-
 sub line_exceeds_limit {
     my ($text, $limit, $prefix) = @_;
     return 0 if !$limit || !defined($text);
@@ -3980,14 +3981,27 @@ sub line_exceeds_limit {
     $bytes-- if $newline > 0 and substr($text, $newline - 1, 1) eq "\r";
     return 1 if $bytes > $limit;
 
-    # The other lines: one regex from the second line on, anchored at line
-    # starts, so Perl jumps from line to line in C instead of running a Perl
-    # loop once per line (8000 times for a 1 MB yEnc post).  A line is too
-    # long when its first $limit bytes are followed by a byte that is neither
-    # LF nor a CR right before LF (or a CR at the end of the text).
-    my $re = $Line_Limit_RE{$limit} ||= qr/^[^\n]{$limit}(?:[^\r\n]|\r(?!\n))/m;
-    pos($text) = $newline + 1;
-    return $text =~ /$re/g ? 1 : 0;
+    # The other lines, in steps of up to $limit bytes instead of once per
+    # line (8000 Perl iterations for a 1 MB yEnc post).  $pos is always a
+    # line start.  The last LF at or before $pos + $limit ends a stretch of
+    # lines that are all within the limit.  Without one, the line has at
+    # least $limit + 1 bytes before its LF: too long, unless that last byte
+    # is a CR right before the LF.  A quantifier such as [^\n]{$limit} is no
+    # option: Perl before 5.38 refuses more than 32766 or 65534 repetitions,
+    # far below the default limit of 1 MB.
+    my $pos = $newline + 1;
+    my $end = length($text);
+    while ($end - $pos > $limit) {
+        my $nl = rindex($text, "\n", $pos + $limit);
+        if ($nl >= $pos) {
+            $pos = $nl + 1;
+        } elsif (substr($text, $pos + $limit, 2) eq "\r\n") {
+            $pos += $limit + 2;
+        } else {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 sub header_line_exceeds_limit {
@@ -5091,7 +5105,8 @@ sub logart {
     # body is written only when bit 3 (Include Body) asks for it.
     if ($format & 256) {
         foreach (sort keys %state) {
-            next if $_ eq 'binary_scan_body' or $_ eq 'external_regex_body';
+            next if $_ eq 'binary_scan_body' or $_ eq 'external_regex_body'
+                or ref $state{$_};
             print LOCAL "state{$_}: $state{$_}\n" if $state{$_};
         };
         foreach (sort keys %gr) {
