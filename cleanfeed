@@ -2978,6 +2978,12 @@ sub mime_binary_type {
         my ($before, $after_text) = mime_fields_before($scan, $match_start);
         next if $after_text and not $window_cut;
         my $block = $before . $match;
+        # An ASCII-armored PGP signature or key is text, also inside a
+        # forwarded or nested signed mail.  A part only labelled so (Base64 or
+        # binary encoding, or no armor right after its header) still counts.
+        next if $ct =~ m{^\s*application/pgp-(?:signature|keys)\b}i
+            and $block !~ /^Content-Transfer-Encoding:(?:[ \t]|\r?\n[ \t]+)*(?:base64|binary)\b/mi
+            and substr($scan, pos($scan), 40) =~ /\A\r?\n-----BEGIN PGP (?:SIGNATURE|PUBLIC KEY BLOCK)-----/;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
         set_mime_extension($block);
