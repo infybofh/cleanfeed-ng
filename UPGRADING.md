@@ -11,6 +11,21 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased (upstream review 4)
+
+- The filter and local hooks see the article body with NNTP dot stuffing
+  and the final terminator removed. Body size limits still include line
+  endings. Line length limits exclude CRLF and LF and count the header
+  name plus colon and space on the first line. Check tight header limits.
+- Fuzzy MD5 retains non-ASCII bytes. Existing history files remain readable,
+  though some articles will get new fingerprints. EMP counters now age
+  before the next hit as well as during periodic trimming.
+- A private reply to `poster` adds no followup group. Flag hooks see the
+  current group lists. Suppressing one placement or size rejection leaves
+  independent binary and size limits in force.
+- A single UTF-8 or US-ASCII `filename*` can supply an image extension.
+  Conflicting or duplicate filename parameters do not grant an exception.
+
 ## Unreleased (fixes from the third Astra review of 2026.12.8-gw)
 
 - A rejection that `local_filter_reject` suppresses, or that a trusted

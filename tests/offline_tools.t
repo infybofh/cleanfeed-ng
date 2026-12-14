@@ -143,4 +143,18 @@ got = hits('Subject: x\n\nhttps://secure-only.example/a\nhttp://plain-only.examp
            'https://secure-only.example/c and https://second.example/d\n')
 assert got == {'secure-only.example': 2, 'plain-only.example': 1}, got
 PY
+badurl_check(<<'PY', 'manual host rules end at the host boundary');
+for key in ('include', 'exclude', 'textfile', 'filelist'):
+    setattr(c, key, key)
+    Path(key).touch()
+Path(c.include).write_text('example.com\nhttps://www.Other.example\n/^regex[.]example$/\n')
+Path(c.exclude).write_text('omit\n')
+for host in ('example.com', 'example.community', 'other.example', 'regex.example', 'omit.example'):
+    b.DB_Insert(host, 'article.log', c.threshold + 1, b.utcnow())
+b.ProcessLogfiles()
+active = [line for line in Path(c.textfile).read_text().splitlines() if line and not line.startswith('#')]
+assert len(active) == 4, active
+assert b.HostRule(b.RegexSafe('example.community')) in active, active
+PY
+
 done_testing();

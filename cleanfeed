@@ -607,10 +607,12 @@ sub get_config {
                     my $base = defined $config{$_} ? $config{$_} : '';
                     $base = '' if $base eq '0';
                     $config{$_} = "$base|$config_append{$_}";
-                    $config{$_} =~ s/\|\|/\|/g;
+                    # Only normalize the expression being extended. An odd
+                    # number of backslashes makes a pipe literal.
+                    $config{$_} =~ s#(?<!\\)((?:\\\\)*)\|\|+#$1|#g;
+                    $config{$_} =~ s/^\|//;
+                    $config{$_} =~ s#(?<!\\)((?:\\\\)*)\|\z#$1#;
                 }
-                $config{$_} =~ s/^\|//;
-                $config{$_} =~ s/\|$//;
             }
             undef %config_append;
         }
@@ -1418,6 +1420,17 @@ sub filter_art {
     $status{articles}++;
     $timer{articles}++ if $config{timer_info};
 
+    # innd supplies wire format. Its line count excludes the terminating
+    # dot, unlike an already decoded body ending in a literal dot line.
+    # Keep the caller's original scalar intact when returning from the hook.
+    local $hdr{__BODY__} = $hdr{__BODY__};
+    if (defined $hdr{__LINES__} and defined $hdr{__BODY__}
+            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/
+            and ($hdr{__BODY__} =~ tr/\n//) == $hdr{__LINES__} + 1) {
+        substr($hdr{__BODY__}, -3) = '';
+        $hdr{__BODY__} =~ s/^\.(?=\.)//mg;
+    }
+
     # count the lines in the article - late-model INN does this for us.
     if (defined $hdr{__LINES__}) {
         $state{lines} = $hdr{__LINES__};
@@ -1449,6 +1462,17 @@ sub filter_art {
     # to keep unrelated users of a public injector in separate histories.
     populate_posting_identity_state();
 
+    # Flag hooks may inspect both arrays. Private replies have no
+    # public followup destination.
+    @groups = sort(split(/[,\s]+/, $hdr{Newsgroups}));
+    if (($hdr{'Followup-To'} || '') =~ /^\s*poster\s*$/i) {
+        @followups = ();
+    } elsif ($hdr{'Followup-To'}) {
+        @followups = split(/[,\s]+/, $hdr{'Followup-To'});
+    } else {
+        @followups = @groups;
+    }
+
     # Provide a user-defined function for tagging posts that are fed from
     # sources the operator considers local.  Note: This includes, but is
     # not limited to articles received via nnrpd.
@@ -1461,14 +1485,6 @@ sub filter_art {
     # hardcoded but doing so might get me kneecapped.
     if (defined &local_flag_spamsource) {
         $state{spamsource} = local_flag_spamsource();
-    };
-
-    # break out newsgroups into an array
-    @groups = sort(split(/[,\s]+/, $hdr{Newsgroups}));
-    if ($hdr{'Followup-To'}) {
-        @followups = split(/[,\s]+/, $hdr{'Followup-To'});
-    } else {
-        @followups = @groups;
     };
 
     # Produce a Newsgroups string sorted alphanumerically.  This is
@@ -1486,7 +1502,7 @@ sub filter_art {
     $state{grpcnt} = scalar @groups;
     $state{fupcnt} = scalar @followups;
     $state{grpfupcnt} = scalar @grpfup;
-    $state{article_bytes} = length($hdr{__BODY__} || '');
+    $state{article_bytes} = length($hdr{__BODY__} // '');
     $state{peer} = policy_peer_identity();
 
     # Historical Cleanfeed bypass: mailing.* and linux.* (plus local additions)
@@ -1596,10 +1612,6 @@ sub filter_art {
 
     # If all newsgroups are excluded from filtering, bail now
     return accept_article() if $gr{skip};
-
-    foreach (@Restricted_List) {
-        $gr{'rg_'.$_.'_only'} = ($gr{'rg_'.$_} == $state{grpcnt});
-    }
 
     if ($hdr{'Content-Type'} =~ /charset="?([^";\s]+)/io) {
         $state{charset} = lc($1);
@@ -1769,7 +1781,7 @@ sub filter_art {
         }
 
         foreach (@Restricted_List) {
-            if ($gr{'rg_'.$_} and not $gr{'rg_'.$_.'_only'}) {
+            if ($gr{'rg_'.$_} and $gr{'rg_'.$_} != $state{grpcnt}) {
                 my $rej = reject("hierarchy violation - crosspost outside $_");
                 return $rej if defined $rej and $rej ne '';
             }
@@ -1818,7 +1830,7 @@ sub filter_art {
                             my $rej = reject("Binary Image: misplaced $state{file_extension}",
                                 undef, 'binary.image');
                             return $rej if defined $rej and $rej ne '';
-                            $binary_bypassed = 1;
+                            $binary_bypassed = defined $rej;
                         }
                         # gr{image} is true when distro matches bin_allowed
                         # or image_allowed
@@ -1828,7 +1840,7 @@ sub filter_art {
                             my $rej = reject("Binary: misplaced binary",
                                 undef, $binary_rule);
                             return $rej if defined $rej and $rej ne '';
-                            $binary_bypassed = 1;
+                            $binary_bypassed = defined $rej;
                         };
                     }; # End of misplaced binary check
                     # If configured to reject all binary, we do it last so
@@ -1843,7 +1855,7 @@ sub filter_art {
 
         if ($config{block_mime_html} and not $gr{mime_html}) {
             # MIME encapsulated HTML (attached *.html file)
-            if ($lch{'content-type'} =~ /multipart/
+            if ($lch{'content-type'} =~ m#^\s*multipart/#
                 # The atomic group fixes the first "filename"/"file:" on a
                 # line, so a long line cannot backtrack quadratically; a
                 # ".htm" after any later one also follows the first one.
@@ -1851,8 +1863,8 @@ sub filter_art {
                 # a trailing space or dot is dropped when the file is saved.
                 # A header may be folded onto the next lines; the inner
                 # loops are simple, so only the folds count as iterations.
-                and ($hdr{__BODY__} =~ /^Content-Disposition:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?filename)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im
-                or $hdr{__BODY__} =~ /^Content-Base:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?file:)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im)) {
+                and (mime_header_matches(qr/^Content-Disposition:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?filename)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im)
+                or mime_header_matches(qr/^Content-Base:(?>[^\n]*?(?:\n[\t ][^\n]*?)*?file:)[^\n]*(?:\n[\t ][^\n]*)*\.html?(?>[\t .]*)["']?[\t ]*(?:;|\r?$)/im))) {
                 my $rej = reject('HTML file attachment', 'HTML', 'html.attachment');
                 return $rej if defined $rej and $rej ne '';
             }
@@ -1868,9 +1880,9 @@ sub filter_art {
             # directly after the colon, and ends at a parameter, a space or
             # the end of the line (text/htmlx is another type).
             if (not $config{block_html_multipart}
-                and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#imo
-                and not $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/plain(?=[\t ;\r\n]|\z)#imo) {
+                and $lch{'content-type'} =~ m#^\s*multipart/#
+                and mime_header_matches(qr#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#im)
+                and not mime_header_matches(qr#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/plain(?=[\t ;\r\n]|\z)#im)) {
                 my $rej = reject('HTML Multipart without Text/Plain.', 'HTML',
                     'html.multipart_plain_missing');
                 return $rej if defined $rej and $rej ne '';
@@ -1878,8 +1890,8 @@ sub filter_art {
 
             # MIME HTML regardless of text/plain element
             if ($config{block_html_multipart}
-                and $lch{'content-type'} =~ /multipart/
-                and $hdr{__BODY__} =~ m#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#imo) {
+                and $lch{'content-type'} =~ m#^\s*multipart/#
+                and mime_header_matches(qr#^Content-Type:(?>(?:[\t ]|\r?\n[\t ])*)text/html(?=[\t ;\r\n]|\z)#im)) {
                 my $rej = reject('HTML Multipart', 'HTML', 'html.multipart');
                 return $rej if defined $rej and $rej ne '';
             }
@@ -1888,7 +1900,7 @@ sub filter_art {
         # HTML Inline
         if ($config{block_html} and not $gr{html}) {
             # HTML formatted postings
-                if ($lch{'content-type'} =~ m#text/html#) {
+                if ($lch{'content-type'} =~ m#^\s*text/html(?=[;\s]|\z)#) {
                     my $rej = reject('HTML post', 'HTML');
                     return $rej if defined $rej and $rej ne '';
                 }
@@ -1936,7 +1948,9 @@ sub filter_art {
                 $mbody =~ s/\r{3}.*$//mg;
                 $mbody =~ s/$hws+$//;
                 $mbody =~ s/^[^\n]*\Z//m if $state{lines} > 5;
-                $mbody =~ tr/a-z0-9//cd;
+                # Preserve non-ASCII bytes so distinct UTF-8 posts don't
+                # collapse onto a shared ASCII word.
+                $mbody =~ tr/a-z0-9\x80-\xff//cd;
             }
             if ($MD5history->add(md5_hex($mbody || $hdr{__BODY__}))) {
                 my $rej = reject('EMP duplicate detected by MD5 fingerprint', 'EMP (md5)', 'emp.md5');
@@ -2009,18 +2023,18 @@ sub filter_art {
                     }
                 }
             } elsif ($config{phr_aggressive}) {
-                my $server;
-                $server = lc "$hdr{Path}";
-                $server =~ s/(![^\.]+)+$//; # Strip right-most non-FQDN's
-                my $exc_count = ($server =~ tr/!//); # Count Path entries
-                # We (probably) don't want to filter our immediate peers.
-                if ($exc_count > 1) {
-                    $server =~ s/.*!//; # Strip all but the right-most entry.
-                    # A bare .POSTED marker is no source; never share its key.
-                    # phr_exempt applies to this key as to a posting host.
+                my $server = lc "$hdr{Path}";
+                # An isolated !! is a diagnostic separator, not another hop.
+                my ($hops) = path_sanity_components($server);
+                pop @$hops while @$hops and $hops->[-1] !~ /\./;
+                if (@$hops > 2) {
+                    $server = $hops->[-1];
+                    # Keep the history key and existing decorated exemptions.
+                    (my $source = $server) =~ s/^\.posted\.//;
                     if ($server ne '' and $server ne '.posted'
                             and not ($config{phr_exempt}
-                                and $server =~ /(?:$config{phr_exempt})/o)
+                                and ($server =~ /(?:$config{phr_exempt})/o
+                                    or $source =~ /(?:$config{phr_exempt})/o))
                             and $PHRhistory->add("$server")) {
                         my $rej = reject('EMP Path/high-risk-group threshold exceeded', 'EMP (phr)', 'emp.phr');
                         return $rej if defined $rej and $rej ne '';
@@ -2292,11 +2306,11 @@ sub filter_art {
             # Check messages for high ratios of upper case and urls.
             if ($config{do_ratio_scoring} and not $gr{ratio}
             and $state{lines} < 4000 and not is_binary()
-            and not $hdr{'Content-Transfer-Encoding'} =~ /base64/
+            and not $hdr{'Content-Transfer-Encoding'} =~ /base64/i
             and not $state{charset} =~ /big5|iso-2022|koi8-r/) {
                 $fuzzy = $hdr{__BODY__};
-                $state{urlcount} = $fuzzy =~ s/http:\/\/www\.\S+//g;       # Strip urls
-                $state{urlcount} += $fuzzy =~ s/$HTTP\S+//g;   # Strip urls
+                $state{urlcount} = $fuzzy =~ s/http:\/\/www\.\S+//gi;       # Strip urls
+                $state{urlcount} += $fuzzy =~ s/$HTTP\S+//gi;   # Strip urls
                 $state{nonasc} += $fuzzy =~ s/[\x80-\xFF]//g; # Strip non-ascii
                 $fuzzy =~ s/[\-=]{5,}//g;           # Strip horizontal rules
                 $fuzzy =~ s/[a-zA-Z]{20,}//g;       # Strip long char strings
@@ -2624,6 +2638,19 @@ sub mime_fields_before {
     return wantarray ? ($fields, $after_text) : $fields;
 }
 
+# Use the same pasted-text check as the binary classifier. Scan the
+# full body here, so there is no head/tail join to account for.
+sub mime_header_matches {
+    my ($pattern) = @_;
+    my $text = $hdr{__BODY__};
+    while ($text =~ /$pattern/g) {
+        my $start = $-[0];
+        my (undef, $after_text) = mime_fields_before($text, $start ? $start - 1 : 0);
+        return 1 unless $after_text;
+    }
+    return 0;
+}
+
 sub binary_scan_body {
     # Several independent detectors inspect the same bounded body window.
     # Building it once per article avoids repeated substr() calls and repeated
@@ -2671,14 +2698,18 @@ sub is_image_extension {
 # Content-Type match qualify; the yEnc/uuencode/base64-line detectors keep
 # using the unmodified body, so a large payload labelled as a signature is
 # still caught there.
-# Top-level parameters of a Content-Type value: lowercased name => value,
-# quoted values unescaped.  A name given twice, in RFC 2231 form (name*=,
-# name*0=) or in a segment that does not parse maps to undef: mail clients
-# disagree on which value wins, so none may be trusted.
+# Parse Content-Type or Content-Disposition parameters. Keep duplicate,
+# malformed and continued parameters untrusted. Only a single extended
+# filename on Content-Disposition is decoded.
 sub mime_ct_params {
-    my ($ct) = @_;
+    my ($ct, $disposition) = @_;
     my %params;
-    return \%params unless defined $ct and $ct =~ m{\G\s*[^\s;/]+/[^\s;]+}gc;
+    return \%params unless defined $ct;
+    if ($disposition) {
+        return \%params unless $ct =~ /\G\s*[^\s;]+/gc;
+    } else {
+        return \%params unless $ct =~ m{\G\s*[^\s;/]+/[^\s;]+}gc;
+    }
     # Every "name=" in text that did not parse is untrusted, also after a
     # comment, inside a stray quote or with a comment before the "=".  Keep
     # the quantifiers greedy: on 64 KB of name characters this form takes
@@ -2697,6 +2728,15 @@ sub mime_ct_params {
             # RFC 2231 forms (boundary*=, boundary*0=) override the plain
             # name in many clients: treat them like a second occurrence.
             (my $name = $raw_name) =~ s/\*.*\z//s;
+            # A single extended filename has an unambiguous ASCII suffix
+            # after percent decoding. Keep duplicates and continuations
+            # untrusted, and never extend this exception to boundaries.
+            if ($disposition and $raw_name eq 'filename*' and !defined $qval
+                    and $value =~ /\A(?:UTF-8|US-ASCII)'[a-z0-9-]*'((?:%[0-9a-f]{2}|[a-z0-9!#&+.^_\x60|~-])+)\z/i) {
+                $value = $1;
+                $value =~ s/%([0-9a-f]{2})/chr(hex($1))/ige;
+                $raw_name = $name unless $value =~ /[\x00-\x1f\x7f]/;
+            }
             $params{$name} = ($raw_name ne $name or exists $params{$name}) ? undef : $value;
         } elsif ($ct =~ m{\G\s*;((?:[^;"]|"(?:\\.|[^"\\])*")*)}gc) {
             # Skip a parameter that does not parse (a comment, an empty or
@@ -2750,6 +2790,30 @@ sub mime_scan_without_detached_signature {
     return join '', @chunks;
 }
 
+# A filename only grants an image exception when all declared names
+# agree on the extension. Never borrow a name from another part.
+sub set_mime_extension {
+    my ($block) = @_;
+    delete $state{file_extension};
+    $block =~ s/\r?\n[ \t]+/ /g;
+    my $ext;
+    while ($block =~ /^Content-(Type|Disposition):([^\r\n]*)/img) {
+        my ($kind, $value) = (lc $1, $2);
+        my $cd = $kind eq 'disposition';
+        my $key = $cd ? 'filename' : 'name';
+        my $params = mime_ct_params($value, $cd);
+        next unless exists $params->{$key};
+        delete $state{file_extension};
+        set_binary_extension($params->{$key});
+        return unless defined $state{file_extension};
+        if (defined $ext and $ext ne $state{file_extension}) {
+            delete $state{file_extension};
+            return;
+        }
+        $ext = $state{file_extension};
+    }
+}
+
 # Return a descriptive string for a MIME binary attachment, or false.
 sub mime_binary_type {
     return 0 unless $config{detect_mime_binaries};
@@ -2761,12 +2825,7 @@ sub mime_binary_type {
 
     # A top-level non-text MIME entity is binary regardless of its size.
     if ($top_ct =~ m{^\s*(?:application|audio|video|image|model|font)/}i) {
-        if ($top_ct =~ /\bname\s*=\s*(?:"([^"]+)"|([^;\s]+))/i) {
-            set_binary_extension(defined $1 ? $1 : $2);
-        }
-        if ($top_cd =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i) {
-            set_binary_extension(defined $1 ? $1 : $2);
-        }
+        set_mime_extension("Content-Type: $top_ct\nContent-Disposition: $top_cd");
         return "MIME binary ($1)" if $top_ct =~ m{^\s*([^;\s]+)};
         return 'MIME binary';
     }
@@ -2776,9 +2835,7 @@ sub mime_binary_type {
     if ($top_ct !~ m{^\s*(?:text|message|multipart)/}i
         and $top_cd =~ /^\s*attachment\b/i
         and $top_ce =~ /^\s*(?:base64|binary)\s*$/i) {
-        if ($top_cd =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i) {
-            set_binary_extension(defined $1 ? $1 : $2);
-        }
+        set_mime_extension("Content-Disposition: $top_cd");
         return 'MIME attachment';
     }
 
@@ -2812,10 +2869,7 @@ sub mime_binary_type {
         my $block = $before . $match;
         $part_type = $ct =~ m{^\s*([^;\s]+)} ? "MIME binary part ($1)" : 'MIME binary part'
             unless defined $part_type;
-        delete $state{file_extension};
-        if ($block =~ /\b(?:name|filename)\s*=\s*(?:"([^"]+)"|([^;\s]+))/i) {
-            set_binary_extension(defined $1 ? $1 : $2);
-        }
+        set_mime_extension($block);
         last unless is_image_extension($state{file_extension});
     }
     return $part_type
@@ -2838,10 +2892,7 @@ sub mime_binary_type {
                 and $text =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*(?:\r?\n[ \t]+)*attachment\b([^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)/i;
             my $cd_tail = $1;
             return 0 unless $text =~ /(?:\A|\r?\n)Content-Transfer-Encoding:[ \t]*(?:\r?\n[ \t]+)*(?:base64|binary)[ \t]*\r?(?:\n|\z)/i;
-            delete $state{file_extension};
-            if ($cd_tail =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^";\s]+))/i) {
-                set_binary_extension(defined $1 ? $1 : $2);
-            }
+            set_mime_extension("Content-Disposition: attachment$cd_tail");
             return 'MIME attachment';
         };
         my $part_is_attachment = sub {
@@ -2855,10 +2906,7 @@ sub mime_binary_type {
             return 0 unless $hdr_block =~ /(?:\A|\r?\n)Content-Disposition:[ \t]*attachment\b([^\r\n]*)/i;
             my $cd_tail = $1;
             return 0 unless $hdr_block =~ /(?:\A|\r?\n)Content-Transfer-Encoding:[ \t]*(?:base64|binary)[ \t]*\r?(?:\n|\z)/i;
-            delete $state{file_extension};
-            if ($cd_tail =~ /\bfilename\s*=\s*(?:"([^"]+)"|([^";\s]+))/i) {
-                set_binary_extension(defined $1 ? $1 : $2);
-            }
+            set_mime_extension("Content-Disposition: attachment$cd_tail");
             return 'MIME attachment';
         };
         # A nested multipart part is split at its own boundary, so that a
@@ -2899,6 +2947,19 @@ sub mime_binary_type {
             }
             return 0;
         };
+        # A forwarded message has its own entity headers. Use its boundary
+        # before falling back to a scan across unrelated sibling parts.
+        if ($top_ct =~ m{\A\s*message/rfc822(?:\s|;|\z)}i) {
+            my ($fields, $payload) = split /\r?\n\r?\n/, $scan, 2;
+            if (defined $payload) {
+                $fields =~ s/\r?\n[ \t]+/ /g;
+                my ($inner) = $fields =~ /^Content-Type:[ \t]*(multipart\/[^\r\n]+)/im;
+                if (defined $inner) {
+                    $top_ct = $inner;
+                    $scan = $payload;
+                }
+            }
+        }
         my $boundary;
         $boundary = mime_ct_params($top_ct)->{boundary}
             if $top_ct =~ m{\A\s*multipart/}i;
@@ -3051,7 +3112,7 @@ sub is_binary {
 sub first_path_host{
     local $_ = shift;
     s/(![^\.]+)+$//; # Strip RH non-FQDNs
-    s/!\.POSTED.*//; # Strip diagnostic host entry
+    s/!\.POSTED(?=[.!]|\z).*//i; # Strip diagnostic host entry
     s/.*!//; # Strip all but RH path entry
     return $_;
 };
@@ -3097,13 +3158,17 @@ sub injection_info_parameter {
     return '' if $header eq '';
     $header =~ s/\r?\n[ \t]+/ /g; # unfold ordinary header continuation lines
 
-    if ($header =~ /(?:^|;)[ \t]*\Q$name\E[ \t]*=[ \t]*"((?:\\.|[^"\\])*)"/i) {
+    # Consume quoted strings as a unit, including escaped quotes. Only
+    # an unquoted semicolon can introduce another parameter.
+    while ($header =~ /
+        (?:\A|;)[ \t]*\Q$name\E[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|([^;"\s]+))
+        | "(?:\\.|[^"\\])*"
+    /igx) {
+        return safe_identity_value($2) if defined $2;
+        next unless defined $1;
         my $value = $1;
         $value =~ s/\\([\\"])/$1/g;
         return safe_identity_value($value);
-    }
-    if ($header =~ /(?:^|;)[ \t]*\Q$name\E[ \t]*=[ \t]*([^;\s]+)/i) {
-        return safe_identity_value($1);
     }
     return '';
 }
@@ -3516,8 +3581,9 @@ sub max_line_length {
 sub parse_yenc_fields {
     my ($line) = @_;
     my %f;
-    while ($line =~ /(?:^|\s)([A-Za-z][A-Za-z0-9]*)=([^\s]+)/g) {
-        $f{lc $1} = $2;
+    while ($line =~ /(?:^|\s)([A-Za-z][A-Za-z0-9]*)=(\S*)/g) {
+        last if lc($1) eq 'name'; # The remaining text is the file name.
+        $f{lc $1} = $2 if length $2;
     }
     return %f;
 }
@@ -3799,8 +3865,10 @@ sub apply_finding_set {
 }
 
 sub line_exceeds_limit {
-    my ($text, $limit) = @_;
-    return 0 if !$limit || !defined($text) || $text eq '';
+    my ($text, $limit, $prefix) = @_;
+    return 0 if !$limit || !defined($text);
+    $prefix ||= 0;
+    return 0 if length($text) + $prefix <= $limit;
 
     # index() walks the original scalar without allocating one scalar per line.
     # Return immediately on the first violation; the caller only needs a yes/no
@@ -3809,9 +3877,12 @@ sub line_exceeds_limit {
     while (1) {
         my $newline = index($text, "\n", $line_start);
         if ($newline < 0) {
-            return length($text) - $line_start > $limit;
+            return $prefix + length($text) - $line_start > $limit;
         }
-        return 1 if $newline - $line_start > $limit;
+        my $bytes = $prefix + $newline - $line_start;
+        $bytes-- if $newline > $line_start and substr($text, $newline - 1, 1) eq "\r";
+        return 1 if $bytes > $limit;
+        $prefix = 0;
         $line_start = $newline + 1;
     }
 }
@@ -3827,7 +3898,8 @@ sub header_line_exceeds_limit {
         next if $key =~ /\A__.*__\z/;
         my $value = $hdr{$key};
         next if !defined($value);
-        return 1 if line_exceeds_limit($value, $limit);
+        # Reconstruct "Field: " on the first physical line only.
+        return 1 if line_exceeds_limit($value, $limit, length($key) + 2);
     }
     return 0;
 }
@@ -3994,7 +4066,10 @@ sub apply_policy_engine {
             push @found, ['policy.binary', 'Binary payload forbidden by peer/hierarchy policy'];
         }
         for my $match (@found) {
-            push @matches, [@$match, $mode] unless $seen{"$match->[0]\0$mode"}++;
+            # A local rejection hook can suppress one limit but not another.
+            my $key = "$match->[0]\0$mode";
+            $key .= "\0$match->[1]" if $mode eq 'reject';
+            push @matches, [@$match, $mode] unless $seen{$key}++;
         }
     }
     return '' unless @matches;
@@ -5278,21 +5353,16 @@ sub init {
 # return true if over ratecutoff
 sub add {
     my ($self, $elem) = @_;
-
-    $self->{history}->{$elem}[0] = 0 if not exists $self->{history}->{$elem};
-    $self->{history}->{$elem} = [ $self->{history}->{$elem}[0] + 1, time ];
-    $self->{history}->{$elem}[0] = $self->{rateceiling}
-        if $self->{history}->{$elem}[0] > $self->{rateceiling};
-
-    return 1 if $self->{history}->{$elem}[0] > $self->{ratecutoff};
-    return 0;
+    return $self->add2($elem, $self->{ratecutoff});
 }
 
 sub add2 {
     my ($self, $elem, $ratecutoff) = @_;
 
-    $self->{history}->{$elem}[0] = 0 if not exists $self->{history}->{$elem};
-    $self->{history}->{$elem} = [ $self->{history}->{$elem}[0] + 1, time ];
+    my $now = time;
+    my $entry = $self->{history}->{$elem};
+    $self->decay_entry($entry, $now) if $entry;
+    $self->{history}->{$elem} = [ ($entry ? $entry->[0] : 0) + 1, $now ];
     $self->{history}->{$elem}[0] = $self->{rateceiling}
         if $self->{history}->{$elem}[0] > $self->{rateceiling};
 
@@ -5308,19 +5378,25 @@ sub trim {
     return $self->decay;
 }
 
-# Each step lowers the count, so this ends.
+# Apply elapsed steps before a new hit replaces the old timestamp,
+# just as a scheduled trim would. Each step lowers the count.
+sub decay_entry {
+    my ($self, $val, $now) = @_;
+    $val->[0] = $self->{rateceiling} if $val->[0] > $self->{rateceiling};
+    while ($val->[0] >= 1
+            and $now - $val->[1] > ($self->{dectable}->[$val->[0]] || 0)) {
+        $val->[1] += $self->{dectable}->[$val->[0]] || 0;
+        $val->[0]--;
+    }
+}
+
 sub decay {
     my ($self) = @_;
     my $now = time;
 
     my @del;
     while (my ($id, $val) = each %{$self->{history}}) {
-        $val->[0] = $self->{rateceiling} if $val->[0] > $self->{rateceiling};
-        while ($val->[0] >= 1
-                and $now - $val->[1] > ($self->{dectable}->[$val->[0]] || 0)) {
-            $val->[1] += $self->{dectable}->[$val->[0]] || 0;
-            $val->[0]--;
-        }
+        $self->decay_entry($val, $now);
         push @del, $id if $val->[0] < 1;
     }
     delete @{$self->{history}}{@del};

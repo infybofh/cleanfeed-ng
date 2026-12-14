@@ -348,8 +348,11 @@ def ProcessLogfiles():
     badurl.write('# Last Updated: %s\n\n' % (utcnow(),))
 
     # First, process the entries in our manual include file.
+    manual_literals = set()
+    manual_patterns = []
     for hit in include:
         if hit.startswith('/') and hit.endswith('/'):
+            manual_patterns.append(hit)
             hit = hit[1:-1]
         else:
             # cleanfeed matches the scheme or www. itself before the
@@ -357,6 +360,7 @@ def ProcessLogfiles():
             hit = re.sub(r'^(?:https?://)?(?:www\.)?', '', hit, flags=re.I)
             if not hit:
                 continue
+            manual_literals.add(hit.lower())
             if config.regex_safe:
                 hit = HostRule(RegexSafe(hit))
         # Cleanfeed reads one whole regex per line: notes go above it.
@@ -367,7 +371,10 @@ def ProcessLogfiles():
     for hit, count in results:
         if count > config.threshold:
             exc = Excluded(hit, exclude)
-            inc = Excluded(hit, include)
+            # A literal host rule stops at HOST_END. A substring in a
+            # different host does not make its own rule redundant.
+            host = re.sub(r'^(?:https?://)?(?:www\.)?', '', hit, flags=re.I)
+            inc = host.lower() in manual_literals or Excluded(hit, manual_patterns)
             # Regex Safe mode ensures text output is escaped.
             if config.regex_safe:
                 hit = HostRule(RegexSafe(hit))
