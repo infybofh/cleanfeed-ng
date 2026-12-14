@@ -6,6 +6,7 @@
 use strict;
 use warnings;
 use Test::More;
+use Time::HiRes ();
 use FindBin;
 
 BEGIN {
@@ -93,5 +94,22 @@ is($m->{begin}[0][1], " \t", 'the blank text before the marker is kept');
 # copies of 40 kB); keep it small enough to fail, not to exhaust memory.
 is(scalar @{markers(("=ybegin " x 5000) . "\r\n")->{begin}}, 1,
    'a 40 kB line of =ybegin tokens gives one entry');
+
+# $spacecom ("www example com"): the separators and the name share no
+# character, so a run of digits after "www" fails at once.  Before the fix
+# 3000 digits before a "com" the pattern cannot reach (a letter between)
+# took far longer than the limit here.
+{
+    our $spacecom;
+    like('visit www example com today', qr/$spacecom/, 'spaced www name com');
+    like('see www_example_com', qr/$spacecom/, 'underscores as separators');
+    unlike('www.example.com', qr/$spacecom/, 'a plain host name is not spaced');
+    my $text = 'www' . ('1' x 3000) . '!xcom';
+    my $t0 = Time::HiRes::time();
+    my $matched = $text =~ /$spacecom/ ? 1 : 0;
+    my $took = Time::HiRes::time() - $t0;
+    is($matched, 0, 'www and 3000 digits: no match');
+    cmp_ok($took, '<', 2, 'www and 3000 digits: under 2 seconds');
+}
 
 done_testing();

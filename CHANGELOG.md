@@ -2,6 +2,15 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- The "www example com" score test (`$spacecom`) took seconds on a body
+  with `www` and a few thousand digits: the separator and name classes
+  shared digits and `-`.  They share nothing now; separators of digits or
+  hyphens alone no longer count.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of

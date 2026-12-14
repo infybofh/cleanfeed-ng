@@ -711,7 +711,10 @@ $simpleURL = $HTTP . $HOST . $PORT . '(?:\/[^\s<>]+)?';
 # match the whole URL including path (used by body_urls() )
 $fullURL = $HTTP . $HOST . $PORT . '(?:\/[^\s<>]+)?'.
     "|(?:$WebHost\.$HOST\.$TLDs)$PORT" . '(?:\/[^\s<>]+)?';
-$spacecom = 'www[^a-z\.]+[a-zA-Z0-9\-]+[^a-z\.]+com';
+# "www example com": the separators and the name share no character, so a
+# long run of digits or hyphens after "www" has one way to split, not N^2.
+# $body is lower case.
+$spacecom = 'www[^a-z0-9.\-]+[a-z0-9\-]+[^a-z0-9.\-]+com';
 # URL redirection services (Commonly used to obfuscate spam links).
 #$shorturl = 'tinyurl\.com|useurl\.us|linkurl\.r8\.org|urlbrief\.com'.
 #            '|sites\.google\.com/site/|groups\.google\.com/group/'.
