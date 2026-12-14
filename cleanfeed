@@ -3944,7 +3944,9 @@ sub rate_anomaly_findings {
 
         my $id = "$bucket\0$key";
         $counter->{$id}++;
-        if ($counter->{$id} == $limit + 1) {
+        if ($config{anomaly_mode} eq 'reject'
+                ? $counter->{$id} > $limit
+                : $counter->{$id} == $limit + 1) {
             push @findings, [
                 $rule,
                 "Rate anomaly: $label '$key' exceeded $limit articles per "

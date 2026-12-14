@@ -184,6 +184,18 @@ for my $path ('inj.example!.POSTED.192.0.2.7', 'inj.example!.POSTED.192.0.2.8',
     is(article("=ybegin line=128 size=3 name=sample part=2.bin\r\nabc\r\n=yend size=3\r\n",
         Newsgroups => 'alt.binaries.misc'), '', 'yEnc name extends to end of line');
 }
+{
+    our %rate_host;
+    local %rate_host = ();
+    local $config{anomaly_rate_enabled} = 1;
+    local $config{anomaly_host_articles} = 2;
+    local $config{anomaly_mode} = 'reject';
+    my @host = ('NNTP-Posting-Host' => '198.51.100.77');
+    is(article(undef, @host), '', 'anomaly reject: article 1 within limit');
+    is(article(undef, @host), '', 'anomaly reject: article 2 at limit');
+    like(article(undef, @host), qr/CF-HOST-RATE-ANOMALY/, 'anomaly reject: article 3 over limit');
+    like(article(undef, @host), qr/CF-HOST-RATE-ANOMALY/, 'anomaly reject: article 4 still rejected');
+}
 for my $key (qw(phn_exclude refuse_messageids)) {
     open my $fh, '>', "$config_dir/cleanfeed.local" or die $!;
     print $fh q{sub local_config { %config_local=(refuse_messageids=>q{^<campaign\|}); }},
