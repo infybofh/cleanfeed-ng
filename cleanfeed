@@ -2124,7 +2124,9 @@ sub filter_art {
 
         # Set a flag if the message body contains a URL.  This means later,
         # more complex tests can be bypassed on many messages.
-        if ($body =~ /$HTTP/io) {
+        # $body is lowercase: every $HTTP match holds "www." or "http".
+        if ((index($body, 'www.') >= 0 or index($body, 'http') >= 0)
+                and $body =~ /$HTTP/io) {
             $state{body_has_url} = 1;
         };
 
@@ -2233,11 +2235,18 @@ sub filter_art {
 
             #$score .= "!CR" if $body =~ /\r/;
             $score .= "!!!2CR" if $body =~ /\r\r/;
-            # Fifteen line ends in a row.  The leading literal \n lets Perl
-            # jump from newline to newline; (\r?\n){15} was tried at every
-            # byte, about 15 ms on a 1 MB body.
-            $score .= "!!Newlines" if $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
-            $score .= "!!Phone" if $body =~ /$phone/;
+            # Fifteen line ends in a row.  Such a run always holds "\n\n" or
+            # "\n\r\n", which index() finds in C; (\r?\n){15} was tried at
+            # every byte, about 15 ms on a 1 MB body.
+            $score .= "!!Newlines"
+                if (index($hdr{__BODY__}, "\n\n") >= 0
+                    or index($hdr{__BODY__}, "\r\n\r\n") >= 0
+                    or index($hdr{__BODY__}, "\n\r\n") >= 0)
+                and $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
+            # Every phone match holds [89]\d\d, a pattern Perl starts from
+            # its first character; $phone starts with \b and is tried at every
+            # byte of the preview.
+            $score .= "!!Phone" if $body =~ /[89]\d\d/ and $body =~ /$phone/;
             # Score rates per minute (1.99/m or 1.99 per min)
             $score .= "!!!Rate"
                 if $body =~ /\d\.\d{2}\s?(?:[\\\/]\s?m|$hws+per\bmin)/;
@@ -3544,6 +3553,9 @@ sub update_config_fingerprint {
     $Config_Fingerprint = 'sha256:' . $sha->hexdigest;
 }
 
+# Whether Net::IDN::Encode loaded (undef: not tried yet).
+my $IDN_Encode_Loaded;
+
 sub normalize_domain {
     my ($domain) = @_;
 
@@ -3554,8 +3566,11 @@ sub normalize_domain {
 
     # IDN conversion is optional.  The module is not a mandatory dependency,
     # and conversion failure leaves the original lowercase value untouched.
-    if ($config{idn_normalization}
-            && eval { require Net::IDN::Encode; 1 }) {
+    # A failed require is not remembered by Perl and searched again on
+    # every call, so its result is kept here.
+    $IDN_Encode_Loaded = eval { require Net::IDN::Encode; 1 } ? 1 : 0
+        if $config{idn_normalization} and not defined $IDN_Encode_Loaded;
+    if ($config{idn_normalization} && $IDN_Encode_Loaded) {
         eval { $domain = Net::IDN::Encode::domain_to_ascii($domain); };
     }
 
