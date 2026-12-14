@@ -2672,6 +2672,47 @@ sub binary_scan_body {
     return $state{binary_scan_body};
 }
 
+# The =ybegin, =ypart and =yend lines of the scan window, in any case, in
+# order: [position, text before the marker on its line, the line from the
+# marker to its end].  One index() pass over "=y" and "=Y" replaces regexes
+# with a leading (?:\A|\n) alternative and /i, which Perl tried at every byte
+# of the window: about 90 ms per 1 MB yEnc post.  is_binary() and
+# encoding_findings() apply their own rule to the leading text.
+sub yenc_marker_lines {
+    return $state{yenc_markers} if $state{yenc_markers};
+    my $scan = binary_scan_body();
+    my $len = length $scan;
+    my %found = (begin => [], part => [], end => []);
+    for my $y ('=y', '=Y') {
+        my $pos = 0;
+        while ((my $p = index($scan, $y, $pos)) >= 0) {
+            $pos = $p + 2;
+            my ($kind) = lc(substr($scan, $p + 2, 5)) =~ /\A(begin|part|end)/
+                or next;
+            my $after = substr($scan, $p + 2 + length($kind), 1);
+            next if length($after) and $after =~ /\w/;
+            my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
+            my $cr = index($scan, "\r", $p);
+            my $lf = index($scan, "\n", $p);
+            my $end = $len;
+            $end = $cr if $cr >= 0 and $cr < $end;
+            $end = $lf if $lf >= 0 and $lf < $end;
+            push @{$found{$kind}}, [$p, substr($scan, $start, $p - $start),
+                substr($scan, $p, $end - $p)];
+        }
+    }
+    for my $kind (keys %found) {
+        @{$found{$kind}} = sort { $a->[0] <=> $b->[0] } @{$found{$kind}};
+    }
+    return $state{yenc_markers} = \%found;
+}
+
+# The lines of one yEnc marker kind whose leading text matches $lead.
+sub yenc_lines_of {
+    my ($kind, $lead) = @_;
+    return map { $_->[2] } grep { $_->[1] =~ $lead } @{yenc_marker_lines()->{$kind}};
+}
+
 sub set_binary_extension {
     my ($filename) = @_;
     return unless defined $filename;
@@ -3046,8 +3087,10 @@ sub is_binary {
 
     # yEnc.  Scan the raw body rather than the lower-cased 4 kB body preview.
     # Accept attribute order variations and common non-compliant generators.
-    if ($scan =~ /(?:\A|\r?\n)[ \t]*=ybegin\b([^\r\n]*)/i) {
-        my $attrs = $1;
+    my $blank = qr/\A[ \t]*\z/;
+    my ($ybegin) = yenc_lines_of('begin', $blank);
+    if (defined $ybegin) {
+        my $attrs = substr($ybegin, length '=ybegin');
         my ($name) = $attrs =~ /\bname\s*=\s*(.+?)\s*$/i;
         set_binary_extension($name) if defined $name;
 
@@ -3055,8 +3098,8 @@ sub is_binary {
         my $has_line = $attrs =~ /\bline\s*=\s*\d+/i;
         my $has_name = $attrs =~ /\bname\s*=\s*\S+/i;
         my $has_part = $attrs =~ /\bpart\s*=\s*\d+/i
-            || $scan =~ /(?:\A|\r?\n)[ \t]*=ypart\b[^\r\n]*/i;
-        my $has_end = $scan =~ /(?:\A|\r?\n)[ \t]*=yend\b[^\r\n]*/i;
+            || yenc_lines_of('part', $blank);
+        my $has_end = yenc_lines_of('end', $blank) ? 1 : 0;
 
         if (($has_size && $has_name && ($has_line || $has_part || $has_end))
         || ($config{detect_malformed_yenc} && ($has_end || $has_part))) {
@@ -3069,8 +3112,8 @@ sub is_binary {
     # posters, while requiring a second marker to reduce false positives in
     # discussions that merely mention "=ybegin".
     if ($config{detect_malformed_yenc}
-    and $scan =~ /(?:\A|\r?\n)[ \t]*=ybegin\b/i
-    and $scan =~ /(?:\A|\r?\n)[ \t]*=y(?:part|end)\b/i) {
+    and defined $ybegin
+    and (yenc_lines_of('part', $blank) or yenc_lines_of('end', $blank))) {
         $state{cache_is_binary} = 'Malformed yEnc';
         return $state{cache_is_binary};
     }
@@ -3617,9 +3660,10 @@ sub encoding_findings {
             'Base64 transfer encoding declared but no plausible payload was found'];
     }
 
-    my @begin_lines = ($scan =~ /(?:^|\n)\s*(=ybegin\b[^\r\n]*)/ig);
-    my @part_lines  = ($scan =~ /(?:^|\n)\s*(=ypart\b[^\r\n]*)/ig);
-    my @end_lines   = ($scan =~ /(?:^|\n)\s*(=yend\b[^\r\n]*)/ig);
+    my $space = qr/\A\s*\z/;
+    my @begin_lines = yenc_lines_of('begin', $space);
+    my @part_lines  = yenc_lines_of('part', $space);
+    my @end_lines   = yenc_lines_of('end', $space);
 
     if (@begin_lines && !@end_lines) {
         push @findings, ['yenc.structure.missing_end', '=ybegin found without a matching =yend'];
