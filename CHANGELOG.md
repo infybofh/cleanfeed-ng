@@ -12,6 +12,9 @@ All notable changes to cleanfeed-ng are documented here.
   `=ypart` or `=yend` line.  `detect_malformed_yenc` has no effect now.
 - A second `=ybegin` line drops the file name, so the article is no image:
   a decoy image name before the real file no longer passes an image group.
+- An attachment part without `Content-Type` whose delimiter lies between
+  the head and the tail of the scan window of a large article is no longer
+  searched for in the tail alone.
 
 ### Fixed
 
@@ -27,8 +30,7 @@ All notable changes to cleanfeed-ng are documented here.
   2026.12.9-gw); the scan now ends at the second `=ybegin` line.
 - A Control field folded before its verb or before the group name of a
   newgroup passed the control rules: the filter now unfolds it, as
-  controlchan does before it acts.  The late cancel check ignores a
-  trailing space and the case of the Message-ID's domain, as innd does.
+  controlchan does before it acts.
 - White space inside the Path field kept a padded or folded entry out of
   the bad path lists; the filter drops it, as innd does.
 - The "www example com" score test (`$spacecom`) took seconds on a body
@@ -58,14 +60,13 @@ All notable changes to cleanfeed-ng are documented here.
   and the rules written from older database rows strip them now.
 - A reload that cannot open an existing external regex or hash file
   dropped its rules until the next good reload; the loaded rules stay now.
+- In a multipart article larger than `binary_scan_bytes` plus
+  `binary_scan_tail_bytes`, a pasted HTTP response with a non-text
+  `Content-Type` made the article a binary.  The scan window is now cut
+  at whole lines, and such text is read as text in any size of article.
 - With `anomaly_mode` `reject`, only the first article over
   `anomaly_peer_articles` or `anomaly_host_articles` was rejected; every
   one over the limit is now.
-
-### Documentation
-
-- `UPGRADING.md`: a fully excluded 1 MB article costs 0.1 to 0.3 ms, not
-  under 0.1 ms, because innd's wire format is undone first.
 
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 

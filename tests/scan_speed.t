@@ -88,20 +88,17 @@ is(scalar @{markers("x =ybegin line=128 size=3 name=a\n")->{begin}}, 0,
    'no entry when text comes before the marker');
 my $m = markers(" \t=ybegin line=128 size=3 name=a\r\n=ypart begin=1 end=3\r\nabc\r\n=yend size=3\r\n");
 is_deeply([map { scalar @{$m->{$_}} } qw(begin part end)], [1, 1, 1], 'one entry per marker line');
-is($m->{begin}[0][2], '=ybegin line=128 size=3 name=a', 'the line ends before its CR');
-is($m->{begin}[0][1], " \t", 'the blank text before the marker is kept');
-# Before the fix every token stored a copy of the whole line (here 5000
-# copies of 40 kB); keep it small enough to fail, not to exhaust memory.
+is($m->{begin}[0][1], '=ybegin line=128 size=3 name=a', 'the line ends before its CR');
+# One entry per line, also for 5000 tokens on a 40 kB line.
 is(scalar @{markers(("=ybegin " x 5000) . "\r\n")->{begin}}, 1,
    'a 40 kB line of =ybegin tokens gives one entry');
 
-# The scan ends at a second "=ybegin" line; before the fix it stored all
-# 1000 lines of such a body.
+# The scan ends at a second "=ybegin" line.
 $m = markers("=ybegin\r\n" x 1000);
 is(scalar @{$m->{begin}}, 2, '1000 =ybegin lines: the scan ends at the second');
 $m = markers(("=yend size=1\r\n" x 50) . "=ybegin line=128 size=3 name=a\r\n=yend size=3\r\n");
-is($m->{begin}[0][2], '=ybegin line=128 size=3 name=a', 'repeated =yend lines do not hide a later =ybegin');
-is_deeply([map { $_->[2] } @{$m->{end}}], ['=yend size=1', '=yend size=3'],
+is($m->{begin}[0][1], '=ybegin line=128 size=3 name=a', 'repeated =yend lines do not hide a later =ybegin');
+is_deeply([map { $_->[1] } @{$m->{end}}], ['=yend size=1', '=yend size=3'],
     'of 51 =yend lines the first and the last are kept');
 
 # Any =ybegin line is a yEnc binary; a second one drops the file name, so a
@@ -129,10 +126,7 @@ is(classify("=ybegin line=128 size=3 name=photo.jpg\r\n\r=ybegin\r\n"
     'yEnc with repeated =ybegin', 'a CR line between a decoy and the real file');
 is(classify("> =ybegin line=128 size=3 name=a.bin\r\n"), 0, 'a quoted =ybegin line is text');
 
-# $spacecom ("www example com"): the separators and the name share no
-# character, so a run of digits after "www" fails at once.  Before the fix
-# 3000 digits before a "com" the pattern cannot reach (a letter between)
-# took far longer than the limit here.
+# $spacecom ("www example com"): a run of digits after "www" fails at once.
 {
     our $spacecom;
     like('visit www example com today', qr/$spacecom/, 'spaced www name com');

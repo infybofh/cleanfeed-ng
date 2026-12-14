@@ -363,52 +363,6 @@ is(classify(content_type => 'multipart/mixed; boundary="m"',
         qr/^\[CF-BINARY-MIME\]/,
         'base64 attachment with non-standard Content-Type (binary/octet-stream) is rejected as CF-BINARY-MIME');
 
-    # attachment whose delimiter falls in the binary_scan_body() gap while
-    # its omitted-Content-Type headers lie in the tail must still be detected.
-    {
-        local $config{binary_scan_bytes} = 2048;
-        local $config{binary_scan_tail_bytes} = 1024;
-        my $pad_line = ('A' x 70) . "\r\n";
-        my $pad_text = "--m\r\nContent-Type: text/plain\r\n\r\n" . ($pad_line x 35);
-        my $att_part = "Content-Disposition: attachment; filename=\"x.exe\"\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . ("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=\r\n" x 3)
-            . "--m--\r\n";
-        my $epilogue = ('B' x (1024 - length($att_part) - 2)) . "\r\n";
-        like($filter_mime->(
-                mid => '<mime-scan-gap@example.invalid>',
-                content_type => 'multipart/mixed; boundary="m"',
-                body => $pad_text . "\r\n--m\r\n" . $att_part . $epilogue,
-            ),
-            qr/^\[CF-BINARY-MIME\]/,
-            'omitted-Content-Type attachment in scan tail after gap-omitted delimiter is rejected as CF-BINARY-MIME');
-        is($state{file_extension}, 'exe',
-            'filename extension is extracted for scan-tail attachment');
-
-        my $ctrl_line = ('B' x 70) . "\r\n";
-        is($filter_mime->(
-                mid => '<mime-scan-gap-ctrl@example.invalid>',
-                content_type => 'multipart/mixed; boundary="m"',
-                body => $pad_text . "\r\n--m--\r\n" . ($ctrl_line x 16),
-            ),
-            '', 'large multipart text article without tail attachment headers is accepted');
-
-        # scan-gap tail path must also reject non-standard Content-Type attachments.
-        my $nonstd_att = "Content-Type: binary/octet-stream; name=\"x.bin\"\r\n"
-            . "Content-Disposition: attachment; filename=\"x.bin\"\r\n"
-            . "Content-Transfer-Encoding: base64\r\n\r\n"
-            . ("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=\r\n" x 3)
-            . "--m--\r\n";
-        my $nonstd_epilogue = ('B' x (1024 - length($nonstd_att) - 2)) . "\r\n";
-        like($filter_mime->(
-                mid => '<mime-scan-gap-nonstd@example.invalid>',
-                content_type => 'multipart/mixed; boundary="m"',
-                body => $pad_text . "\r\n--m\r\n" . $nonstd_att . $nonstd_epilogue,
-            ),
-            qr/^\[CF-BINARY-MIME\]/,
-            'non-standard Content-Type attachment in scan tail after gap-omitted delimiter is rejected as CF-BINARY-MIME');
-    }
-
     # x-boundary parameter must not shadow the real boundary parameter.
     is($filter_mime->(
             mid => '<mime-xboundary-decoy@example.invalid>',

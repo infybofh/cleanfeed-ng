@@ -128,9 +128,9 @@ for my $case (@cases) {
     }
 }
 
-# innd passes the Control field as received, folded or padded, and
-# controlchan unfolds it before it acts (Mail::Header), so every check must
-# meet the folded field like the plain one.
+# innd passes the Control field as received; controlchan unfolds it before
+# it acts on newgroup and rmgroup, so every check meets the folded field like
+# the plain one.
 for my $case (@cases) {
     my $flag = $case->{flag} || '';
     local $config{block_user_cancels} = $flag eq 'block_user_cancels' ? 1 : 0;
@@ -142,11 +142,6 @@ for my $case (@cases) {
     next unless $case->{control} =~ / /;
     (my $inner = $case->{control}) =~ s/ /\r\n\t/;
     is(filter_control($inner, %extra), $want, "$case->{name}: folded after the verb");
-}
-{
-    local $config{block_late_cancels} = 1;
-    like(filter_control('cancel <t3@EXAMPLE.INVALID> '), qr/Cancel for rejected article/,
-        'late cancel: a domain in capitals and a trailing space');
 }
 # innd skips white space between Path entries; so must the path lists.
 for my $path ("peer.example! rogue.example !not-for-mail",

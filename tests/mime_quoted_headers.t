@@ -92,8 +92,6 @@ like(classify('multipart/mixed; boundary=outer',
     like(classify('multipart/mixed; boundary="b"', $text),
         qr/MIME binary part/, 'a part right after a delimiter cut by the scan window');
 }
-# Review round 2: a cut inside a field line, a signed wrapper over a cut
-# window, and malformed field lines before Content-Type.
 {
     my $part = "--b\r\nContent-Disposition: attachment; filename=\"a.zip\"\r\n"
         . "Content-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n";
@@ -108,6 +106,16 @@ like(classify('multipart/mixed; boundary=outer',
     local $config{binary_scan_tail_bytes} = length($part) + 60;
     like(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature"', $signed),
         qr/MIME binary part/, 'a signed article over a cut scan window');
+}
+# A pasted HTTP response stays text also in a body larger than the scan
+# window.
+{
+    local $config{binary_scan_bytes} = 1000;
+    local $config{binary_scan_tail_bytes} = 200;
+    my $text = "--b\r\nContent-Type: text/plain\r\n\r\nHTTP/1.1 200 OK\r\n"
+        . "Content-Type: application/json\r\n\r\n{}\r\n" . ("padding line\r\n" x 200) . "--b--\r\n";
+    is(classify('multipart/mixed; boundary="b"', $text), 0,
+        'a pasted HTTP response in a body larger than the scan window');
 }
 like(classify('multipart/mixed; boundary="b"',
         "--b\r\nX Bad: v\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
