@@ -43,8 +43,11 @@ sub article {
     return filter_art() || '';
 }
 
-is(article("..\r\n.\r\n"), '', 'already decoded dot lines are ordinary content');
-is($state{article_bytes}, 7, 'literal final dot counts on an unframed body');
+# filter_art() gets the body in wire format, as innd passes it.
+is(article("..\r\n.\r\n"), '', 'stuffed dot line in wire format');
+is($state{article_bytes}, 3, 'terminator removed and the dot line unstuffed');
+is(article("a\r\n..b\r\n"), '', 'body without the dot line');
+is($state{article_bytes}, 8, 'a body that does not end in the dot line is left alone');
 my $wire = "..\r\n...end\r\n.\r\n";
 article($wire, __LINES__ => 2);
 is($state{article_bytes}, length(".\r\n..end\r\n"), 'unstuff each line exactly once');

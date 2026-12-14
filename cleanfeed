@@ -1422,13 +1422,15 @@ sub filter_art {
     $status{articles}++;
     $timer{articles}++ if $config{timer_info};
 
-    # innd supplies wire format. Its line count excludes the terminating
-    # dot, unlike an already decoded body ending in a literal dot line.
-    # Keep the caller's original scalar intact when returning from the hook.
+    # innd always passes the body in wire format: PLartfilter() hands over
+    # the received block up to and including the terminating dot line, with
+    # dot-stuffing (INN innd/art.c, innd/perl.c).  Remove both so the checks
+    # see the article as stored.  A body that does not end in the dot line
+    # is left alone.  Keep the caller's original scalar intact when returning
+    # from the hook.
     local $hdr{__BODY__} = $hdr{__BODY__};
-    if (defined $hdr{__LINES__} and defined $hdr{__BODY__}
-            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/
-            and ($hdr{__BODY__} =~ tr/\n//) == $hdr{__LINES__} + 1) {
+    if (defined $hdr{__BODY__}
+            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/) {
         substr($hdr{__BODY__}, -3) = '';
         $hdr{__BODY__} =~ s/^\.(?=\.)//mg;
     }
