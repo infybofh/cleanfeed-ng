@@ -2630,9 +2630,10 @@ sub external_regex_body {
 # Content-Type, and stops at the first line that is no header field or fold:
 # a blank line or a boundary delimiter.  In list context it also returns
 # whether the block follows a line of ordinary text: a line that is not
-# blank, holds no colon and does not look like a boundary delimiter ("--"
-# and a non-space).  Such a block is text, such as a pasted HTTP response
-# after its status line.
+# blank, holds no colon and does not look like a boundary delimiter (a
+# line starting with "--": a quoted boundary may start with a space).
+# Such a block is text, such as a pasted HTTP response after its status
+# line.
 sub mime_fields_before {
     my ($text, $pos) = @_;
     my $floor = $pos > 4096 ? $pos - 4096 : 0;
@@ -2644,7 +2645,7 @@ sub mime_fields_before {
         my $start = $nl < 0 ? 0 : $nl + 1;
         my $line = substr($text, $start, $end - $start);
         unless ($line =~ /\A(?:[!-9;-~]+:|[ \t])/) {
-            $after_text = 1 if $line =~ /\S/ and $line !~ /:/ and $line !~ /\A--\S/;
+            $after_text = 1 if $line =~ /\S/ and $line !~ /:/ and $line !~ /\A--/;
             last;
         }
         unshift @fields, $line;

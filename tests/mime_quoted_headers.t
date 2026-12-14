@@ -113,4 +113,17 @@ like(classify('multipart/mixed; boundary="b"',
         "--b\r\nX Bad: v\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
     qr/MIME binary part/, 'a malformed field with a colon before Content-Type');
 
+# A quoted boundary may start with a space (RFC 2046): "-- part" is a
+# delimiter, not a text line, for the binary and the HTML checks.
+like(classify('multipart/mixed; boundary=" part"',
+        "-- part\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+        . "-- part\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n-- part--\r\n"),
+    qr/MIME binary part/, 'a binary part after a boundary starting with a space');
+{
+    local $hdr{__BODY__} = "-- part\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+        . "-- part\r\nContent-Type: text/html\r\n\r\n<p>hi</p>\r\n-- part--\r\n";
+    ok(mime_header_matches(qr#^Content-Type:[\t ]*text/html#im),
+        'an HTML part after a boundary starting with a space');
+}
+
 done_testing();
