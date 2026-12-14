@@ -22,6 +22,11 @@ All notable changes to cleanfeed-ng are documented here.
 
 ### Fixed
 
+- An ASCII-armored PGP signature inside a forwarded or nested signed mail,
+  and an armored PGP key attachment, made a text article a binary ("MIME
+  binary part (application/pgp-signature)"); since 2026.12.2-gw only the
+  top-level signature of a signed post was exempt.  Such parts are text at
+  any depth now; a part only labelled so (Base64, no armor) still counts.
 - A multipart article whose quoted boundary starts with a space
   (`boundary=" part"`) had its part headers taken for pasted text, so
   its binary and HTML parts were not checked (since 2026.12.9-gw).

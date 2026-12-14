@@ -151,4 +151,31 @@ is(classify('multipart/signed; boundary="s"; protocol="application/pgp-signature
         . "--s\r\nContent-Type: application/pgp-signature\r\n\r\nsig\r\n--s--\r\n"),
     0, 'a signed forward of a multipart message is split, not scanned whole');
 
+# A signature or key in a forwarded signed mail, or a key attachment, is
+# text; a real attachment next to them still counts.
+my $fwd_signed = "--b\r\nContent-Type: text/plain\r\n\r\nforwarded below\r\n"
+    . "--b\r\nContent-Type: message/rfc822\r\n\r\nFrom: a\@example\r\n"
+    . "Content-Type: multipart/signed; boundary=\"s\"; protocol=\"application/pgp-signature\"\r\n\r\n"
+    . "--s\r\nContent-Type: text/plain\r\n\r\nsigned text\r\n"
+    . "--s\r\nContent-Type: application/pgp-signature; name=\"signature.asc\"\r\n\r\n"
+    . "-----BEGIN PGP SIGNATURE-----\r\nx\r\n-----END PGP SIGNATURE-----\r\n--s--\r\n";
+is(classify('multipart/mixed; boundary="b"', $fwd_signed . "--b--\r\n"), 0,
+    'a forwarded signed mail is no binary');
+is(classify('multipart/mixed; boundary="b"',
+        "--b\r\nContent-Type: text/plain\r\n\r\nmy key\r\n"
+        . "--b\r\nContent-Type: application/pgp-keys; name=\"key.asc\"\r\n"
+        . "Content-Disposition: attachment; filename=\"key.asc\"\r\n\r\n"
+        . "-----BEGIN PGP PUBLIC KEY BLOCK-----\r\nx\r\n-----END PGP PUBLIC KEY BLOCK-----\r\n--b--\r\n"),
+    0, 'a PGP key attachment is no binary');
+for my $cte ("Content-Transfer-Encoding:\r\n base64\r\n", "Content-Transfer-Encoding: binary\r\n") {
+    like(classify('multipart/mixed; boundary="b"',
+            "--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n"
+            . "--b\r\nContent-Type: application/pgp-keys; name=\"a.zip\"\r\n$cte\r\n"
+            . "-----BEGIN PGP PUBLIC KEY BLOCK-----\r\nUEsDBA==\r\n--b--\r\n"),
+        qr/MIME binary part/, 'a "key" with armor first but a Base64 or binary encoding counts');
+}
+like(classify('multipart/mixed; boundary="b"', $fwd_signed
+        . "--b\r\nContent-Type: application/zip; name=\"a.zip\"\r\n\r\nUEsDBA==\r\n--b--\r\n"),
+    qr/MIME binary part \(application\/zip\)/, 'a zip next to a forwarded signed mail is a binary');
+
 done_testing();
