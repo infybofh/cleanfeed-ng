@@ -2,6 +2,7 @@
 use strict;
 use warnings;
 use Test::More;
+use Time::HiRes ();
 use File::Temp qw(tempdir);
 use FindBin;
 
@@ -19,7 +20,7 @@ BEGIN {
 package main;
 our (%hdr, %state, %config, %Restricted_Groups, @Restricted_List, @groups,
     %Peer_Policies, %Hierarchy_Policies, $Suphistory, $Last_Trim,
-    $config_dir, $Local_Conf_Err, $Cleanfeed_Bootstrap_OK);
+    $config_dir, $Local_Conf_Err, $Cleanfeed_Bootstrap_OK, $score);
 do "$FindBin::Bin/../cleanfeed" or die "Cannot load cleanfeed: $@ $!";
 die 'bootstrap failed' unless $Cleanfeed_Bootstrap_OK;
 $config_dir = tempdir(CLEANUP => 1);
@@ -114,6 +115,15 @@ is($state{article_bytes}, 0, 'empty wire body');
         'Content-Type' => 'text/html'), '', 'private reply preserves exclusion');
     like(article("https://example.org/\r\n", 'Followup-To' => 'alt.misc'),
         qr/CF-SCORING/, 'public expansion still scored');
+    # OnlyURL on a one-line body: a 16 kB URL and a word.  Before the fix
+    # the host and the \S* after it were split every way: seconds per
+    # article.
+    my $t0 = Time::HiRes::time();
+    article('http://' . ('a' x 16000) . " b\r\n");
+    cmp_ok(Time::HiRes::time() - $t0, '<', 1, 'a 16 kB URL and a word: under a second');
+    unlike($score, qr/OnlyURL/, 'a URL and a word is no OnlyURL');
+    article("http://www.example.com/x\r\n");
+    like($score, qr/OnlyURL/, 'a body that is only a URL still scores OnlyURL');
     local $config{do_ratio_scoring} = 1;
     for (qw(https HTTPS)) {
         like(article("$_://example.org/\r\n", Subject => 'BUG'), qr/CF-SCORING/, "$_ ratio scoring");

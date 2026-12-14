@@ -35,6 +35,9 @@ All notable changes to cleanfeed-ng are documented here.
   with `www` and a few thousand digits: the separator and name classes
   shared digits and `-`.  They share nothing now; separators of digits or
   hyphens alone no longer count.
+- The OnlyURL score test took about 4.5 s on a one-line body of a 16 kB
+  URL followed by a word: the host and the text after it were tried in
+  every split.  They are matched once now; the verdicts do not change.
 
 ### Documentation
 
