@@ -217,4 +217,12 @@ for my $key (qw(phn_exclude refuse_messageids)) {
     like('<campaign|tag>', qr/$config{refuse_messageids}/, 'literal pipe preserved');
     unlike('<campaignXtag>', qr/$config{refuse_messageids}/, 'pipe is not alternation');
 }
+# innd copies the reject text into its NNTP reply: a reason quoting a
+# folded header must stay on one line.
+{
+    my $rej = reject("Forged approval: mod\@example.invalid,\r\n other\@example.invalid",
+        'Forged Approval');
+    unlike($rej, qr/[\r\n]/, 'a reason quoting a folded header has no line end');
+    like($rej, qr/mod\@example\.invalid, +other\@example\.invalid/, 'the text stays readable');
+}
 done_testing();
