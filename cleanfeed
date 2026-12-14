@@ -290,7 +290,7 @@ sub get_config {
     binaries_in_mod_groups => 0,    # allow binaries in moderated groups?
     max_base64_lines => 150,    # Allow x bare Base64 lines in non-bin grps
     binary_scan_bytes => 262144,# Scan this many bytes from article start
-    binary_scan_tail_bytes => 16384, # Also scan tail (yEnc terminators)
+    binary_scan_tail_bytes => 16384, # Also scan tail (MIME part headers)
     detect_mime_binaries => 1,  # Detect MIME binary attachments, even if short
     detect_malformed_yenc => 1, # Catch common non-compliant yEnc variants
 
@@ -725,8 +725,10 @@ $pics = 'pi(?:c|x)';
 $drugs = 'ativan|carisoprodol|caverta|\bcialis|diazepam|kamagra|levitra|nizoral'.
          '|sildenafil|tadalafil|valium|viagra|vicodin|xanax';
 # US Phone 800-123-1234  UK Phone 09096-400141
-$phone = '\b[89]\d{2}[\.\s\-_*\)]*\d{2,3}[\.\s\-_*]*\d{4}\b'.
-         '|[\s\-_*0][89]\d{2,3}[\s\-_*]+\d{6}';
+# The two branches of $phone, also used apart by text_has_phone().
+$phone_b1 = '\b[89]\d{2}[\.\s\-_*\)]*\d{2,3}[\.\s\-_*]*\d{4}\b';
+$phone_b2 = '[\s\-_*0][89]\d{2,3}[\s\-_*]+\d{6}';
+$phone = "$phone_b1|$phone_b2";
 $desc1 = "hard.?core|teen|asian|extreme|live|outrageous|nasty|awesome|$free|adult";
 # ASCII Symbols, excluding space/tab.
 $SYMBOL = '[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]';
@@ -1420,13 +1422,15 @@ sub filter_art {
     $status{articles}++;
     $timer{articles}++ if $config{timer_info};
 
-    # innd supplies wire format. Its line count excludes the terminating
-    # dot, unlike an already decoded body ending in a literal dot line.
-    # Keep the caller's original scalar intact when returning from the hook.
+    # innd always passes the body in wire format: PLartfilter() hands over
+    # the received block up to and including the terminating dot line, with
+    # dot-stuffing (INN innd/art.c, innd/perl.c).  Remove both so the checks
+    # see the article as stored.  A body that does not end in the dot line
+    # is left alone.  Keep the caller's original scalar intact when returning
+    # from the hook.
     local $hdr{__BODY__} = $hdr{__BODY__};
-    if (defined $hdr{__LINES__} and defined $hdr{__BODY__}
-            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/
-            and ($hdr{__BODY__} =~ tr/\n//) == $hdr{__LINES__} + 1) {
+    if (defined $hdr{__BODY__}
+            and $hdr{__BODY__} =~ /(?:\A|\r\n)\.\r\n\z/) {
         substr($hdr{__BODY__}, -3) = '';
         $hdr{__BODY__} =~ s/^\.(?=\.)//mg;
     }
@@ -1641,8 +1645,12 @@ sub filter_art {
     # regular articles #######################################################
     if (not $hdr{Control}) {
         # Good Usenet lines are terminated with CRLF
+        # [^\r]\n is tried at every byte; the count runs only when some LF
+        # lacks its CR, which (?<!\r)\n finds from the LFs alone.
         $state{badlines} = 0;
-        $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
+        if ($hdr{__BODY__} =~ /(?<!\r)\n/) {
+            $state{badlines}++ while $hdr{__BODY__} =~ /[^\r]\n/g;
+        }
         # lowercase some headers for later
         undef %lch;
         if (not defined $hdr{From} or $hdr{From} eq '') {
@@ -1909,7 +1917,10 @@ sub filter_art {
         # Some consider <img> tags as a greater evil than other HTML.
         if ($config{block_html_images}
         and $lch{'content-type'} !~ m#text/plain#) {
-            if ($hdr{__BODY__} =~ /\<img$hws+src/i) {
+            # The case-insensitive pattern is tried at every byte; a cheap
+            # search for "<img" in any case comes first.
+            if ($hdr{__BODY__} =~ /<[iI][mM][gG]/
+                    and $hdr{__BODY__} =~ /\<img$hws+src/i) {
                 my $rej = reject('HTML Image Tags', 'HTML', 'html.image');
                 return $rej if defined $rej and $rej ne '';
             }
@@ -2124,7 +2135,9 @@ sub filter_art {
 
         # Set a flag if the message body contains a URL.  This means later,
         # more complex tests can be bypassed on many messages.
-        if ($body =~ /$HTTP/io) {
+        # $body is lowercase: every $HTTP match holds "www." or "http".
+        if ((index($body, 'www.') >= 0 or index($body, 'http') >= 0)
+                and $body =~ /$HTTP/io) {
             $state{body_has_url} = 1;
         };
 
@@ -2233,8 +2246,13 @@ sub filter_art {
 
             #$score .= "!CR" if $body =~ /\r/;
             $score .= "!!!2CR" if $body =~ /\r\r/;
-            $score .= "!!Newlines" if $hdr{__BODY__} =~ /(\r?\n){15}/;
-            $score .= "!!Phone" if $body =~ /$phone/;
+            # Fifteen line ends in a row.  Such a run always holds an empty
+            # line (\n\r?\n), which Perl finds from the newlines alone;
+            # (\r?\n){15} was tried at every byte, about 15 ms on 1 MB.
+            $score .= "!!Newlines"
+                if $hdr{__BODY__} =~ /\n\r?\n/
+                and $hdr{__BODY__} =~ /\n(?:\r?\n){14}/;
+            $score .= "!!Phone" if text_has_phone($body);
             # Score rates per minute (1.99/m or 1.99 per min)
             $score .= "!!!Rate"
                 if $body =~ /\d\.\d{2}\s?(?:[\\\/]\s?m|$hws+per\bmin)/;
@@ -2554,7 +2572,8 @@ sub base64_prefix_bytes {
 }
 
 # Build a bounded scan window.  Binary markers normally occur near the start,
-# but yEnc terminators and MIME part headers can also be useful near the end.
+# but MIME part headers can also be useful near the end.  yEnc marker lines
+# are searched in the whole body instead (yenc_marker_lines()).
 # Avoid copying an arbitrarily large article into another full-size scalar.
 # Return the normalized prefix exposed to administrator-supplied body and URL
 # regexes.  This helper deliberately preserves the historical Cleanfeed
@@ -2670,6 +2689,54 @@ sub binary_scan_body {
             . "\n" . substr($raw, -$tail_bytes);
     }
     return $state{binary_scan_body};
+}
+
+# The =ybegin, =ypart and =yend lines of the whole body, in any case, in
+# order: [position, text before the marker on its line, the line from the
+# marker to its end].  One index() pass over "=y" and "=Y" replaces regexes
+# with a leading (?:\A|\n) alternative and /i, which Perl tried at every byte
+# of the scan window: about 90 ms per 1 MB yEnc post.  The pass covers the
+# whole body, not only the head and tail window: a yEnc block placed after
+# binary_scan_bytes of padding is decoded by readers all the same.  Inside
+# yEnc data "=" only starts an escape of a few fixed bytes, never "y", so
+# the pass stays cheap.  is_binary() and encoding_findings() apply their own
+# rule to the leading text.
+sub yenc_marker_lines {
+    return $state{yenc_markers} if $state{yenc_markers};
+    my $scan = defined $hdr{__BODY__} ? $hdr{__BODY__} : '';
+    my $len = length $scan;
+    my %found = (begin => [], part => [], end => []);
+    # Both callers want only blank text before the marker, so at most the
+    # first "=y" or "=Y" of a line can count: after a hit the search goes on
+    # at the next line.  Each line is then looked at once per pass, and a
+    # line full of "=ybegin " tokens costs no more than any other line.
+    for my $y ('=y', '=Y') {
+        my $pos = 0;
+        while ((my $p = index($scan, $y, $pos)) >= 0) {
+            my $lf = index($scan, "\n", $p + 2);
+            $pos = $lf >= 0 ? $lf + 1 : $len;
+            my ($kind) = lc(substr($scan, $p + 2, 5)) =~ /\A(begin|part|end)/
+                or next;
+            my $after = substr($scan, $p + 2 + length($kind), 1);
+            next if length($after) and $after =~ /\w/;
+            my $start = $p ? rindex($scan, "\n", $p - 1) + 1 : 0;
+            my $lead = substr($scan, $start, $p - $start);
+            next if $lead =~ /\S/;
+            my $line = substr($scan, $p, ($lf >= 0 ? $lf : $len) - $p);
+            $line =~ s/\r.*//s;
+            push @{$found{$kind}}, [$p, $lead, $line];
+        }
+    }
+    for my $kind (keys %found) {
+        @{$found{$kind}} = sort { $a->[0] <=> $b->[0] } @{$found{$kind}};
+    }
+    return $state{yenc_markers} = \%found;
+}
+
+# The lines of one yEnc marker kind whose leading text matches $lead.
+sub yenc_lines_of {
+    my ($kind, $lead) = @_;
+    return map { $_->[2] } grep { $_->[1] =~ $lead } @{yenc_marker_lines()->{$kind}};
 }
 
 sub set_binary_extension {
@@ -3046,8 +3113,10 @@ sub is_binary {
 
     # yEnc.  Scan the raw body rather than the lower-cased 4 kB body preview.
     # Accept attribute order variations and common non-compliant generators.
-    if ($scan =~ /(?:\A|\r?\n)[ \t]*=ybegin\b([^\r\n]*)/i) {
-        my $attrs = $1;
+    my $blank = qr/\A[ \t]*\z/;
+    my ($ybegin) = yenc_lines_of('begin', $blank);
+    if (defined $ybegin) {
+        my $attrs = substr($ybegin, length '=ybegin');
         my ($name) = $attrs =~ /\bname\s*=\s*(.+?)\s*$/i;
         set_binary_extension($name) if defined $name;
 
@@ -3055,8 +3124,8 @@ sub is_binary {
         my $has_line = $attrs =~ /\bline\s*=\s*\d+/i;
         my $has_name = $attrs =~ /\bname\s*=\s*\S+/i;
         my $has_part = $attrs =~ /\bpart\s*=\s*\d+/i
-            || $scan =~ /(?:\A|\r?\n)[ \t]*=ypart\b[^\r\n]*/i;
-        my $has_end = $scan =~ /(?:\A|\r?\n)[ \t]*=yend\b[^\r\n]*/i;
+            || yenc_lines_of('part', $blank);
+        my $has_end = yenc_lines_of('end', $blank) ? 1 : 0;
 
         if (($has_size && $has_name && ($has_line || $has_part || $has_end))
         || ($config{detect_malformed_yenc} && ($has_end || $has_part))) {
@@ -3069,8 +3138,8 @@ sub is_binary {
     # posters, while requiring a second marker to reduce false positives in
     # discussions that merely mention "=ybegin".
     if ($config{detect_malformed_yenc}
-    and $scan =~ /(?:\A|\r?\n)[ \t]*=ybegin\b/i
-    and $scan =~ /(?:\A|\r?\n)[ \t]*=y(?:part|end)\b/i) {
+    and defined $ybegin
+    and (yenc_lines_of('part', $blank) or yenc_lines_of('end', $blank))) {
         $state{cache_is_binary} = 'Malformed yEnc';
         return $state{cache_is_binary};
     }
@@ -3498,6 +3567,34 @@ sub update_config_fingerprint {
     $Config_Fingerprint = 'sha256:' . $sha->hexdigest;
 }
 
+# Whether $phone matches $_[0].  A single regex starting with \b or with a
+# class of common bytes is tried at almost every byte: 0.8 ms on the 16 kB
+# preview of a yEnc post.  Every match holds [89]\d\d, which Perl finds
+# from its first character, so each such place is tried instead: the first
+# branch starts at the [89], the second one byte before it.  pos() steps
+# one byte on, so overlapping places ("8899") are all tried.
+sub text_has_phone {
+    my ($text) = @_;
+    return 0 unless defined $text;
+    my $b1 = qr/\G(?:$phone_b1)/;
+    my $b2 = qr/\G(?:$phone_b2)/;
+    pos($text) = 0;
+    while ($text =~ /[89]\d\d/g) {
+        my $p = pos($text) - 3;
+        pos($text) = $p;
+        return 1 if $text =~ $b1;
+        if ($p > 0) {
+            pos($text) = $p - 1;
+            return 1 if $text =~ $b2;
+        }
+        pos($text) = $p + 1;
+    }
+    return 0;
+}
+
+# Whether Net::IDN::Encode loaded (undef: not tried yet).
+my $IDN_Encode_Loaded;
+
 sub normalize_domain {
     my ($domain) = @_;
 
@@ -3508,8 +3605,11 @@ sub normalize_domain {
 
     # IDN conversion is optional.  The module is not a mandatory dependency,
     # and conversion failure leaves the original lowercase value untouched.
-    if ($config{idn_normalization}
-            && eval { require Net::IDN::Encode; 1 }) {
+    # A failed require is not remembered by Perl and searched again on
+    # every call, so its result is kept here.
+    $IDN_Encode_Loaded = eval { require Net::IDN::Encode; 1 } ? 1 : 0
+        if $config{idn_normalization} and not defined $IDN_Encode_Loaded;
+    if ($config{idn_normalization} && $IDN_Encode_Loaded) {
         eval { $domain = Net::IDN::Encode::domain_to_ascii($domain); };
     }
 
@@ -3617,9 +3717,10 @@ sub encoding_findings {
             'Base64 transfer encoding declared but no plausible payload was found'];
     }
 
-    my @begin_lines = ($scan =~ /(?:^|\n)\s*(=ybegin\b[^\r\n]*)/ig);
-    my @part_lines  = ($scan =~ /(?:^|\n)\s*(=ypart\b[^\r\n]*)/ig);
-    my @end_lines   = ($scan =~ /(?:^|\n)\s*(=yend\b[^\r\n]*)/ig);
+    my $space = qr/\A\s*\z/;
+    my @begin_lines = yenc_lines_of('begin', $space);
+    my @part_lines  = yenc_lines_of('part', $space);
+    my @end_lines   = yenc_lines_of('end', $space);
 
     if (@begin_lines && !@end_lines) {
         push @findings, ['yenc.structure.missing_end', '=ybegin found without a matching =yend'];
@@ -3870,21 +3971,37 @@ sub line_exceeds_limit {
     $prefix ||= 0;
     return 0 if length($text) + $prefix <= $limit;
 
-    # index() walks the original scalar without allocating one scalar per line.
-    # Return immediately on the first violation; the caller only needs a yes/no
-    # answer, not the exact maximum length of the article.
-    my $line_start = 0;
-    while (1) {
-        my $newline = index($text, "\n", $line_start);
-        if ($newline < 0) {
-            return $prefix + length($text) - $line_start > $limit;
-        }
-        my $bytes = $prefix + $newline - $line_start;
-        $bytes-- if $newline > $line_start and substr($text, $newline - 1, 1) eq "\r";
-        return 1 if $bytes > $limit;
-        $prefix = 0;
-        $line_start = $newline + 1;
+    # The first line carries the prefix.  A CR before its LF is not counted;
+    # a CR at the very end of unterminated text is.
+    my $newline = index($text, "\n");
+    if ($newline < 0) {
+        return $prefix + length($text) > $limit;
     }
+    my $bytes = $prefix + $newline;
+    $bytes-- if $newline > 0 and substr($text, $newline - 1, 1) eq "\r";
+    return 1 if $bytes > $limit;
+
+    # The other lines, in steps of up to $limit bytes instead of once per
+    # line (8000 Perl iterations for a 1 MB yEnc post).  $pos is always a
+    # line start.  The last LF at or before $pos + $limit ends a stretch of
+    # lines that are all within the limit.  Without one, the line has at
+    # least $limit + 1 bytes before its LF: too long, unless that last byte
+    # is a CR right before the LF.  A quantifier such as [^\n]{$limit} is no
+    # option: Perl before 5.38 refuses more than 32766 or 65534 repetitions,
+    # far below the default limit of 1 MB.
+    my $pos = $newline + 1;
+    my $end = length($text);
+    while ($end - $pos > $limit) {
+        my $nl = rindex($text, "\n", $pos + $limit);
+        if ($nl >= $pos) {
+            $pos = $nl + 1;
+        } elsif (substr($text, $pos + $limit, 2) eq "\r\n") {
+            $pos += $limit + 2;
+        } else {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 sub header_line_exceeds_limit {
@@ -4988,7 +5105,8 @@ sub logart {
     # body is written only when bit 3 (Include Body) asks for it.
     if ($format & 256) {
         foreach (sort keys %state) {
-            next if $_ eq 'binary_scan_body' or $_ eq 'external_regex_body';
+            next if $_ eq 'binary_scan_body' or $_ eq 'external_regex_body'
+                or ref $state{$_};
             print LOCAL "state{$_}: $state{$_}\n" if $state{$_};
         };
         foreach (sort keys %gr) {

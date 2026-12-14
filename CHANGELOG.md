@@ -8,6 +8,14 @@ Fixes from the third Astra 6.3 review of 2026.12.8-gw. See `UPGRADING.md`.
 
 ### Fixed
 
+- Binary checks scanned a 1 MB yEnc post with regexes Perl tried at every
+  byte: about 50 to 140 ms per post in the filter.  The yEnc marker lines
+  are now found with `index()`, the line length, newline run, phone, URL,
+  `<img` and bare LF checks run in linear time or after a cheap test, and
+  the wire format is recognised without counting lines: a few ms per post.
+- A yEnc block placed behind enough text to leave the head and tail scan
+  window was not detected as a binary; the marker search covers the whole
+  body.
 - A rejection suppressed by `local_filter_reject` or bypassed by a trusted
   list ended filtering at about thirty rule sites and left the article
   uncounted; filtering now goes on, and accepted plus rejected equals the

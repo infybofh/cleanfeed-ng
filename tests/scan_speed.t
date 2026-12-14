@@ -1,0 +1,97 @@
+#!/usr/bin/perl
+# Regression tests for the linear body scans of fix/cf-binary-scan-speed:
+# line_exceeds_limit() with the default 1 MB limit (Perl before 5.38 refuses
+# regex quantifiers above 32766 or 65534) and its rules against the previous
+# line-by-line loop, and yenc_marker_lines() keeping one entry per line.
+use strict;
+use warnings;
+use Test::More;
+use FindBin;
+
+BEGIN {
+    $ENV{CLEANFEED_CONFIG_DIR} = '';
+    package INN;
+    sub syslog { return 1 }
+    sub newsgroup { return '' }
+    sub addhist { return 1 }
+    sub cancel { return 1 }
+    sub filesfor { return '' }
+    sub head { return '' }
+}
+
+package main;
+our (%hdr, %state, %config);
+
+do "$FindBin::Bin/../cleanfeed" or die "Cannot load cleanfeed: $@ $!";
+
+# The rules of the previous implementation, one line at a time.
+sub reference_exceeds {
+    my ($text, $limit, $prefix) = @_;
+    return 0 if !$limit || !defined($text);
+    $prefix ||= 0;
+    return 0 if length($text) + $prefix <= $limit;
+    my $line_start = 0;
+    while (1) {
+        my $newline = index($text, "\n", $line_start);
+        if ($newline < 0) {
+            return $prefix + length($text) - $line_start > $limit ? 1 : 0;
+        }
+        my $bytes = $prefix + $newline - $line_start;
+        $bytes-- if $newline > $line_start and substr($text, $newline - 1, 1) eq "\r";
+        return 1 if $bytes > $limit;
+        $prefix = 0;
+        $line_start = $newline + 1;
+    }
+}
+
+# Default limit, multi-line body over 1 MB.
+my $limit = 1048576;
+my $big = ("x" x 126 . "\r\n") x 8400;    # 1075200 bytes of short lines
+my $r = eval { line_exceeds_limit($big, $limit, 0) };
+is($@, '', 'default limit on a body over 1 MB does not die');
+is($r, 0, 'short lines over 1 MB are within the default limit');
+is(line_exceeds_limit("a\r\n" . ("y" x ($limit + 1)) . "\r\n", $limit, 0), 1,
+   'one line of limit + 1 bytes is too long');
+is(line_exceeds_limit("a\r\n" . ("y" x $limit) . "\r\n" . ("z" x 10), $limit, 0), 0,
+   'a line of exactly the limit before CR LF is not too long');
+is(line_exceeds_limit("a\n" . ("y" x $limit) . "\r", $limit, 0), 1,
+   'a CR at the very end of unterminated text counts');
+
+# The same answers as the previous loop on random bodies.
+srand(20261214);
+my @alpha = ("a", "a", "a", "\r", "\n", "\r\n");
+my $diff = 0;
+for my $case (1 .. 3000) {
+    my $text = join '', map { $alpha[int rand @alpha] } 1 .. (1 + int rand 60);
+    my $l = 1 + int rand 12;
+    my $p = int rand 4;
+    my ($got, $want) = (line_exceeds_limit($text, $l, $p), reference_exceeds($text, $l, $p));
+    if (($got ? 1 : 0) != $want) {
+        $diff++;
+        diag(sprintf 'limit=%d prefix=%d text=%s got=%d want=%d', $l, $p, unpack('H*', $text), $got, $want)
+            if $diff <= 5;
+    }
+}
+is($diff, 0, 'same verdict as the line-by-line loop on 3000 random bodies');
+
+# yenc_marker_lines(): at most one entry per line, only after blank text.
+sub markers {
+    my ($body) = @_;
+    %state = ();
+    $hdr{__BODY__} = $body;
+    return yenc_marker_lines();
+}
+is(scalar @{markers("=ybegin =ybegin =ybegin\n")->{begin}}, 1,
+   'one entry for a line with three markers');
+is(scalar @{markers("x =ybegin line=128 size=3 name=a\n")->{begin}}, 0,
+   'no entry when text comes before the marker');
+my $m = markers(" \t=ybegin line=128 size=3 name=a\r\n=ypart begin=1 end=3\r\nabc\r\n=yend size=3\r\n");
+is_deeply([map { scalar @{$m->{$_}} } qw(begin part end)], [1, 1, 1], 'one entry per marker line');
+is($m->{begin}[0][2], '=ybegin line=128 size=3 name=a', 'the line ends before its CR');
+is($m->{begin}[0][1], " \t", 'the blank text before the marker is kept');
+# Before the fix every token stored a copy of the whole line (here 5000
+# copies of 40 kB); keep it small enough to fail, not to exhaust memory.
+is(scalar @{markers(("=ybegin " x 5000) . "\r\n")->{begin}}, 1,
+   'a 40 kB line of =ybegin tokens gives one entry');
+
+done_testing();

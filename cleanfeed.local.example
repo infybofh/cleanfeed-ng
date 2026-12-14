@@ -272,7 +272,7 @@ sub local_config {
     binaries_in_mod_groups => 0,    # allow binaries in moderated groups?
     max_base64_lines => 150,    # Allow x bare Base64 lines in non-bin grps
     binary_scan_bytes => 262144,# Scan this many bytes from article start
-    binary_scan_tail_bytes => 16384, # Also scan tail (yEnc terminators)
+    binary_scan_tail_bytes => 16384, # Also scan tail (MIME part headers)
     detect_mime_binaries => 1,  # Detect MIME binary attachments, even if short
     detect_malformed_yenc => 1, # Catch common non-compliant yEnc variants
     nobase64 => 0,              # Internal override: 1 disables Base64 decoding; normally leave 0 (auto-set if MIME::Base64 is unavailable)
