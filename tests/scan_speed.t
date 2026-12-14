@@ -89,7 +89,9 @@ my $m = markers(" \t=ybegin line=128 size=3 name=a\r\n=ypart begin=1 end=3\r\nab
 is_deeply([map { scalar @{$m->{$_}} } qw(begin part end)], [1, 1, 1], 'one entry per marker line');
 is($m->{begin}[0][2], '=ybegin line=128 size=3 name=a', 'the line ends before its CR');
 is($m->{begin}[0][1], " \t", 'the blank text before the marker is kept');
-is(scalar @{markers(("=ybegin " x 50000) . "\r\n")->{begin}}, 1,
-   'a 400 kB line of =ybegin tokens gives one entry');
+# Before the fix every token stored a copy of the whole line (here 5000
+# copies of 40 kB); keep it small enough to fail, not to exhaust memory.
+is(scalar @{markers(("=ybegin " x 5000) . "\r\n")->{begin}}, 1,
+   'a 40 kB line of =ybegin tokens gives one entry');
 
 done_testing();
