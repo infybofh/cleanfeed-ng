@@ -23,8 +23,10 @@ version, and run `cleanfeed-admin.pl --check-config`.
   every body. Local tools that call `filter_art()` with an already
   decoded body ending in a `.` line lose that line in the checks.
 - A 1 MB yEnc post costs the filter a few milliseconds instead of 50 to
-  140 ms (measured on test VMs), so excluding binary hierarchies with
-  `allexclude` is no longer needed for speed.
+  140 ms (measured on test VMs). An `allexclude` match still costs far
+  less (under 0.1 ms) and skips all checks. Before removing an exclusion
+  kept for speed, measure CPU use and throughput on your own traffic;
+  removing it also enables checks that were skipped before.
 
 ## Unreleased (upstream review 4)
 
