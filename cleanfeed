@@ -3403,6 +3403,13 @@ sub reject {
 
     $short_reason = $verbose_reason unless defined $short_reason && $short_reason ne '';
 
+    # innd copies the returned text into its NNTP reply and its logs, and a
+    # reason may quote a header as received: a line end from a folded field
+    # would add a line to the reply.  Control characters become a space.
+    for ($verbose_reason, $short_reason) {
+        s/[\x00-\x1f\x7f]+/ /g if defined;
+    }
+
     # New and maintained code should always pass an explicit stable rule name.
     # The text classifier remains only as a compatibility bridge for old local
     # hooks and untouched historical paths; it must never be the preferred API.

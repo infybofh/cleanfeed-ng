@@ -2,6 +2,15 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- A reject reason that quotes a folded header (`Forged approval:` with a
+  folded Approved field, or a list rule matching across a fold) carried
+  the line end into innd's NNTP reply and logs.  Control characters in
+  reasons become a space now.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of
