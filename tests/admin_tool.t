@@ -86,6 +86,31 @@ sub check_config {
     unlike($out, qr/'\^Plain\$' contains/, 'a rule without " #" is not reported');
 }
 
+# Nested quantifiers and joined regexes above external_regex_max_length
+# (default 1048576) make external_regex_safe() ignore the whole list.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    write_file("$dir/bad_body", "(a+)+\n");
+    write_file("$dir/bad_subject", "(.*spam)+\n");
+    write_file("$dir/bad_from", "^(?:alice|bob)+\\\@example\\.invalid\$\n");
+    my ($out, $exit) = check_config($dir);
+    like($out, qr/^Result: ERROR$/m, 'nested quantifiers make --check-config fail');
+    like($out, qr/bad_body rule '\(a\+\)\+' contains nested quantifiers;/, 'nested quantifier group is reported');
+    like($out, qr/bad_subject rule '\(\.\*spam\)\+' contains nested quantifiers;/, 'quantified wildcard group is reported');
+    unlike($out, qr/bad_from rule .* contains nested quantifiers/, 'ordinary quantified alternation is accepted');
+    is($exit, 1, 'exit status 1 on unsafe nested quantifiers');
+
+    my $dir2 = tempdir(CLEANUP => 1);
+    my $chunk = 'a' x 1000;
+    write_file("$dir2/bad_body", join("\n", ($chunk) x 1048) . "\n");    # 1048 * 1001 - 1 = 1049047 > 1048576
+    write_file("$dir2/bad_from", join("\n", ($chunk) x 1047) . "\n");    # 1047 * 1001 - 1 = 1048046 <= 1048576
+    my ($out2, $exit2) = check_config($dir2);
+    is($exit2, 0, 'joined length warning leaves syntax check exit 0');
+    like($out2, qr/^  bad_body is 1049047 bytes joined; cleanfeed ignores it above external_regex_max_length \(default 1048576\)$/m,
+        'joined list above 1048576 bytes is reported');
+    unlike($out2, qr/bad_from is \d+ bytes joined/, 'joined list within 1048576 bytes is not reported');
+}
+
 # --test-article reports the reason codes cleanfeed itself uses.
 {
     my $dir = tempdir(CLEANUP => 1);
