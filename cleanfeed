@@ -2262,9 +2262,11 @@ sub filter_art {
             # Power Post generates lots of spam.
             $score .= "!!!PowerPost" if $hdr{'X-Newsposter'} and not $gr{binary};
 
-            # only URL
+            # only URL.  The host and the \S* after it end at the same white
+            # space whatever their split, so try that split once: one 16 kB
+            # line split every way took seconds.
             $score .= "!!!!!!OnlyURL"
-                if $state{lines} < 3 and $body =~ /^$hws*$url3\S*$hws*\r?$/o;
+                if $state{lines} < 3 and $body =~ /^$hws*(?>$url3\S*)$hws*\r?$/o;
 
             if ($Bad_URL || $Bad_URL_Central) {
                 my $url_body = external_regex_body();

@@ -2,6 +2,14 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- The OnlyURL score test took about 4.5 s on a one-line body of a 16 kB
+  URL followed by a word: the host and the text after it were tried in
+  every split.  They are matched once now; the verdicts do not change.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of
