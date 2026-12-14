@@ -356,7 +356,9 @@ Important options include:
       default, 262144.
 
   binary_scan_tail_bytes
-      Additional bytes scanned from the end, useful for yEnc terminators.
+      Additional bytes scanned from the end, useful for MIME part headers.
+      yEnc marker lines (=ybegin, =ypart, =yend) are searched in the whole
+      body.
       0 means the default, 16384; it does not turn the tail scan off.
 
   detect_mime_binaries

@@ -11,6 +11,21 @@ After any upgrade: replace `cleanfeed`, reload the Perl filter
 changing the embedded Perl, confirm the runtime banner shows the new
 version, and run `cleanfeed-admin.pl --check-config`.
 
+## Unreleased (binary scan speed)
+
+- yEnc marker lines (`=ybegin`, `=ypart`, `=yend`) are searched in the
+  whole body, not only in the first `binary_scan_bytes` and the last
+  `binary_scan_tail_bytes`. A yEnc block hidden behind enough text is now
+  detected as a binary; check text groups that carry long posts quoting
+  yEnc lines.
+- A body that ends in a lone `.` line is always taken as innd's wire
+  format: the dot line and the dot stuffing are removed, as innd passes
+  every body. Local tools that call `filter_art()` with an already
+  decoded body ending in a `.` line lose that line in the checks.
+- A 1 MB yEnc post costs the filter a few milliseconds instead of 50 to
+  140 ms (measured on test VMs), so excluding binary hierarchies with
+  `allexclude` is no longer needed for speed.
+
 ## Unreleased (upstream review 4)
 
 - The filter and local hooks see the article body with NNTP dot stuffing
