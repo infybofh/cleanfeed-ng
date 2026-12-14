@@ -184,6 +184,18 @@ for my $path ('inj.example!.POSTED.192.0.2.7', 'inj.example!.POSTED.192.0.2.8',
     is(article("=ybegin line=128 size=3 name=sample part=2.bin\r\nabc\r\n=yend size=3\r\n",
         Newsgroups => 'alt.binaries.misc'), '', 'yEnc name extends to end of line');
 }
+{
+    is(article("=ybegin line=128 size=4 name=photo.jpg\r\nabcd\r\n=yend size=4\r\n",
+            Newsgroups => ' alt.pictures.misc'),
+        '', 'leading space in Newsgroups adds no empty group');
+    is($groups[0], 'alt.pictures.misc', 'first sorted group is the real destination');
+    is(article(undef, Newsgroups => "\r\n bofh.general", Distribution => 'bofh'),
+        '', 'folded Newsgroups stays within a restricted hierarchy');
+    is(article("<html>Message</html>\r\n", Newsgroups => 'linux.misc',
+            'Followup-To' => " \r\n linux.misc", 'Content-Type' => 'text/html'),
+        '', 'folded Followup-To preserves allexclude');
+    is($state{fupcnt}, 1, 'leading whitespace in Followup-To adds no empty target');
+}
 for my $key (qw(phn_exclude refuse_messageids)) {
     open my $fh, '>', "$config_dir/cleanfeed.local" or die $!;
     print $fh q{sub local_config { %config_local=(refuse_messageids=>q{^<campaign\|}); }},

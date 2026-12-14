@@ -1468,11 +1468,11 @@ sub filter_art {
 
     # Flag hooks may inspect both arrays. Private replies have no
     # public followup destination.
-    @groups = sort(split(/[,\s]+/, $hdr{Newsgroups}));
+    @groups = sort grep { length } split(/[,\s]+/, $hdr{Newsgroups} // '');
     if (($hdr{'Followup-To'} || '') =~ /^\s*poster\s*$/i) {
         @followups = ();
     } elsif ($hdr{'Followup-To'}) {
-        @followups = split(/[,\s]+/, $hdr{'Followup-To'});
+        @followups = grep { length } split(/[,\s]+/, $hdr{'Followup-To'});
     } else {
         @followups = @groups;
     }
