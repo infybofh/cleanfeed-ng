@@ -227,6 +227,26 @@ for my $key (qw(phn_exclude refuse_messageids)) {
     like('<campaign|tag>', qr/$config{refuse_messageids}/, 'literal pipe preserved');
     unlike('<campaignXtag>', qr/$config{refuse_messageids}/, 'pipe is not alternation');
 }
+# cleanfeed.local keeps its old pragmas: a hook with a symbolic reference
+# runs in filter_art() instead of dying (innd would turn filtering off).
+{
+    open my $fh, '>', "$config_dir/cleanfeed.local" or die $!;
+    print $fh q{sub local_filter_last { my $n = 'main::cf_local_symref'; ${$n}++; return ''; }}, "\n";
+    close $fh or die $!;
+    my $test_settings = sub {
+        $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
+        $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
+    };
+    get_config();
+    $test_settings->();
+    ok(!$Local_Conf_Err, 'a cleanfeed.local hook with a symbolic reference loads');
+    our $cf_local_symref = 0;
+    is(eval { article(); 1 } ? 'ran' : "died: $@", 'ran', 'the hook runs in filter_art()');
+    is($cf_local_symref, 1, 'the symbolic reference worked');
+    unlink "$config_dir/cleanfeed.local";
+    get_config();
+    $test_settings->();
+}
 # innd copies the reject text into its NNTP reply: a reason quoting a
 # folded header must stay on one line.
 {
