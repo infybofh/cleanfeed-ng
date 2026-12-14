@@ -46,6 +46,21 @@ All notable changes to cleanfeed-ng are documented here.
   a yEnc or uuencoded body pass as text: is_binary() returned before
   those checks.  The exemption now only keeps the lines of a Base64 text
   body from counting as raw Base64.
+- `Newsgroups:` or `Followup-To:` with whitespace before the first group
+  (a folded field) gave an empty first group: group counts were one too
+  high, allexclude and the `*_exclude` checks failed, and single-group
+  posts to binary, image, HTML and restricted hierarchies were rejected.
+- `cleanfeed-admin.pl --check-config` said nothing about an external
+  regex list that cleanfeed ignores: nested quantifiers are an error now,
+  a list longer than the default `external_regex_max_length` a warning.
+- `badurl.py --insert` kept `http://`, `https://` and `www.`, so the
+  written rule never matched cleanfeed's URL scan; `--insert`, `--delete`
+  and the rules written from older database rows strip them now.
+- A reload that cannot open an existing external regex or hash file
+  dropped its rules until the next good reload; the loaded rules stay now.
+- With `anomaly_mode` `reject`, only the first article over
+  `anomaly_peer_articles` or `anomaly_host_articles` was rejected; every
+  one over the limit is now.
 
 ### Documentation
 
