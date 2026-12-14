@@ -2630,10 +2630,10 @@ sub external_regex_body {
 # Content-Type, and stops at the first line that is no header field or fold:
 # a blank line or a boundary delimiter.  In list context it also returns
 # whether the block follows a line of ordinary text: a line that is not
-# blank, holds no colon and does not look like a boundary delimiter (a
-# line starting with "--": a quoted boundary may start with a space).
-# Such a block is text, such as a pasted HTTP response after its status
-# line.
+# blank, holds no colon and does not look like a boundary delimiter ("--",
+# optional spaces, a non-space: a quoted boundary may start with a space,
+# but a "-- " signature separator is text).  Such a block is text, such as
+# a pasted HTTP response after its status line.
 sub mime_fields_before {
     my ($text, $pos) = @_;
     my $floor = $pos > 4096 ? $pos - 4096 : 0;
@@ -2645,7 +2645,7 @@ sub mime_fields_before {
         my $start = $nl < 0 ? 0 : $nl + 1;
         my $line = substr($text, $start, $end - $start);
         unless ($line =~ /\A(?:[!-9;-~]+:|[ \t])/) {
-            $after_text = 1 if $line =~ /\S/ and $line !~ /:/ and $line !~ /\A--/;
+            $after_text = 1 if $line =~ /\S/ and $line !~ /:/ and $line !~ /\A--[ \t]*\S/;
             last;
         }
         unshift @fields, $line;
@@ -2980,29 +2980,34 @@ sub mime_binary_type {
         # A nested multipart part is split at its own boundary, so that a
         # disposition and an encoding count only in the same part header.
         # The fallback over the whole text stays for a nested part whose
-        # boundary is missing.  Three nesting levels are plenty for mail and
-        # news clients (signed over mixed over alternative).
+        # boundary is missing or that lies past the nesting limit.  Four
+        # levels cover signed over mixed over a forwarded message over its
+        # own multipart.
         # __SUB__ recurses without a closure that refers to itself (which
         # would leak one closure per article).
+        my $container_ct = qr{^(?:multipart/|message/rfc822(?:\s|;|\z))}i;
         my $nested_parts = sub {
             use feature 'current_sub';
             my ($ct, $text, $depth) = @_;
             return 0 unless defined $text;
             # A forwarded message part: its own header decides, or its own
             # multipart body when it has one.
-            if ($ct =~ m{^message/rfc822\b}i) {
+            if ($ct =~ m{^message/rfc822(?:\s|;|\z)}i) {
                 my ($in_hdr, $in_body) = split /\r?\n\r?\n/, $text, 2;
                 return 0 unless defined $in_hdr;
                 (my $in_unfolded = $in_hdr) =~ s/\r?\n[ \t]+/ /g;
                 my ($in_ct) = $in_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                return __SUB__->($in_ct, $in_body, $depth + 1)
-                    if defined $in_ct and $depth <= 3
-                    and $in_ct =~ m{^(?:multipart/|message/rfc822\b)}i;
-                my $hit = $part_is_attachment->($in_unfolded);
+                my $hit;
+                if (defined $in_ct and $in_ct =~ $container_ct) {
+                    return __SUB__->($in_ct, $in_body, $depth + 1) if $depth <= 4;
+                    $hit = $fallback_attachment->($in_body);
+                } else {
+                    $hit = $part_is_attachment->($in_unfolded);
+                }
                 return $image_only->($hit) ? $hit : 0;
             }
             my $inner = mime_ct_params($ct)->{boundary};
-            unless (defined $inner and length $inner and $depth <= 3
+            unless (defined $inner and length $inner and $depth <= 4
                     and $text =~ /(?:\A|\r?\n)--\Q$inner\E[ \t]*(?:\r?\n|\z)/) {
                 my $hit = $fallback_attachment->($text);
                 return $image_only->($hit) ? $hit : 0;
@@ -3018,7 +3023,7 @@ sub mime_binary_type {
                 (my $sub_unfolded = $sub_hdr) =~ s/\r?\n[ \t]+/ /g;
                 # Keep the value: the multipart test below resets $1.
                 my ($sub_ct) = $sub_unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                if (defined $sub_ct and $sub_ct =~ m{^(?:multipart/|message/rfc822\b)}i) {
+                if (defined $sub_ct and $sub_ct =~ $container_ct) {
                     my $hit = __SUB__->($sub_ct, $sub_body, $depth + 1);
                     return $hit if $hit;
                     next;
@@ -3059,7 +3064,7 @@ sub mime_binary_type {
                 (my $unfolded = $part_hdr) =~ s/\r?\n[ \t]+/ /g;
                 # Keep the value: the multipart test below resets $1.
                 my ($part_ct) = $unfolded =~ /(?:\A|\r?\n)Content-Type:[ \t]*([^\s\r\n][^\r\n]*)/i;
-                if (defined $part_ct and $part_ct =~ m{^(?:multipart/|message/rfc822\b)}i) {
+                if (defined $part_ct and $part_ct =~ $container_ct) {
                     my $nested = $nested_parts->($part_ct, $part_body, 2);
                     return $nested if $nested;
                     next;
