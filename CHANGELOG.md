@@ -42,6 +42,10 @@ All notable changes to cleanfeed-ng are documented here.
   folded Approved field, or a list rule matching across a fold) carried
   the line end into innd's NNTP reply and logs.  Control characters in
   reasons become a space now.
+- `Content-Type: text/plain` with `Content-Transfer-Encoding: base64` let
+  a yEnc or uuencoded body pass as text: is_binary() returned before
+  those checks.  The exemption now only keeps the lines of a Base64 text
+  body from counting as raw Base64.
 
 ### Documentation
 
