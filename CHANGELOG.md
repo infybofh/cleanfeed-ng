@@ -2,6 +2,17 @@
 
 All notable changes to cleanfeed-ng are documented here.
 
+## Unreleased
+
+### Fixed
+
+- A Control field folded before its verb or before the group name of a
+  newgroup passed the control rules: the filter now unfolds it, as
+  controlchan does before it acts.  The late cancel check ignores a
+  trailing space and the case of the Message-ID's domain, as innd does.
+- White space inside the Path field kept a padded or folded entry out of
+  the bad path lists; the filter drops it, as innd does.
+
 ## 2026.12.9-gw - go-while/cleanfeed-ng fork release
 
 2026.12.8-gw plus the fixes from the third Astra 6.3 review of
