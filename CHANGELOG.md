@@ -31,6 +31,10 @@ All notable changes to cleanfeed-ng are documented here.
   trailing space and the case of the Message-ID's domain, as innd does.
 - White space inside the Path field kept a padded or folded entry out of
   the bad path lists; the filter drops it, as innd does.
+- The "www example com" score test (`$spacecom`) took seconds on a body
+  with `www` and a few thousand digits: the separator and name classes
+  shared digits and `-`.  They share nothing now; separators of digits or
+  hyphens alone no longer count.
 
 ### Documentation
 
