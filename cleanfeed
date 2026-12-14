@@ -5330,6 +5330,10 @@ sub load_external_regex {
 
     my $candidate = '';
     my $digest = read_regex($file, \$candidate);
+    if ($config_dir and $Unreadable_List{"$config_dir/$file"}) {
+        ${$text_name} = '' unless defined ${$text_name};
+        return 0;
+    }
     if ($candidate eq '') {
         $Config_Input_Digest{$file} = $digest;
         ${$text_name} = '';
@@ -5356,7 +5360,9 @@ sub read_hash {
     my ($file, $hash, $lowercase) = @_;
 
     my @list;
-    $Config_Input_Digest{$file} = read_file("$config_dir/$file", \@list);
+    my $digest = read_file("$config_dir/$file", \@list);
+    return if $config_dir and $Unreadable_List{"$config_dir/$file"};
+    $Config_Input_Digest{$file} = $digest;
     %$hash = map { ($lowercase ? lc $_ : $_) => 1 } @list;
 }
 
