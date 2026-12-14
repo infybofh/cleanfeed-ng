@@ -1445,7 +1445,8 @@ sub filter_art {
     local $hdr{Control} = $hdr{Control} if defined $hdr{Control};
     if (defined $hdr{Control}) {
         $hdr{Control} =~ s/\r?\n[ \t]+/ /g;
-        $hdr{Control} =~ s/\A\s+|\s+\z//g;
+        $hdr{Control} =~ s/\A\s+//;
+        $hdr{Control} =~ s/\s+\z//;
     }
     local $hdr{Path} = $hdr{Path} if defined $hdr{Path};
     $hdr{Path} =~ s/\s+//g if defined $hdr{Path};
@@ -3251,7 +3252,8 @@ sub safe_identity_value {
     my ($value) = @_;
     $value = '' unless defined $value;
     $value =~ s/[\x00-\x1f\x7f]+//g;
-    $value =~ s/^\s+|\s+$//g;
+    $value =~ s/\A\s+//;
+    $value =~ s/\s+\z//;
     return '' if $value eq '';
     return substr($value, 0, 512);
 }
@@ -3613,7 +3615,8 @@ sub normalize_domain {
     # Domain comparisons are case-insensitive.  Trim accidental surrounding
     # whitespace before matching deny/trust lists.
     $domain = lc($domain || '');
-    $domain =~ s/^\s+|\s+$//g;
+    $domain =~ s/\A\s+//;
+    $domain =~ s/\s+\z//;
 
     # IDN conversion is optional.  The module is not a mandatory dependency,
     # and conversion failure leaves the original lowercase value untouched.
@@ -4373,7 +4376,8 @@ sub policy_header_value {
     my ($value) = @_;
     $value = '' unless defined $value;
     $value =~ s/[\x00-\x1f\x7f]+//g;
-    $value =~ s/^\s+|\s+$//g;
+    $value =~ s/\A\s+//;
+    $value =~ s/\s+\z//;
     return $value;
 }
 
@@ -5406,7 +5410,8 @@ sub read_regex_lines {
     my $sha = config_input_sha(-s $fh);
     while (my $line = <$fh>) {
         $sha->add($line) if $sha;
-        $line =~ s/^\s+|\s+\z//g;
+        $line =~ s/\A\s+//;
+        $line =~ s/\s+\z//;
         next if $line =~ /^#/;
         # An unescaped | at either end is a legacy separator, not a rule.
         $line =~ s/^\|+//;
