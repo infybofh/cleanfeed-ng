@@ -3154,7 +3154,9 @@ sub is_binary {
     }
 
     # uuEncoded check.
-    if ($scan =~ /(?:\A|\r?\n)[ \t]*begin$hws+([0-7]{3,4})$hws+([^\r\n]+)/io) {
+    # ^ with /m: Perl finds line starts from the newlines alone, while an
+    # (?:\A|\r?\n) alternative was tried at every byte of the scan window.
+    if ($scan =~ /^[ \t]*begin$hws+([0-7]{3,4})$hws+([^\r\n]+)/mio) {
         set_binary_extension($2);
         $state{cache_is_binary} = 'uuencoded';
         return $state{cache_is_binary};
@@ -3769,7 +3771,7 @@ sub encoding_findings {
     }
     if ($cte =~ /^\s*base64\s*$/i
         # Any complete Base64 line counts, also a short one ("VGhhbmtzIQ0K").
-        && $scan !~ /(?:^|\n)[ \t]*(?:[A-Za-z0-9+\/]{4})*(?:[A-Za-z0-9+\/]{4}|[A-Za-z0-9+\/]{3}=|[A-Za-z0-9+\/]{2}==)[ \t]*\r?$/m) {
+        && $scan !~ /^[ \t]*(?:[A-Za-z0-9+\/]{4})*(?:[A-Za-z0-9+\/]{4}|[A-Za-z0-9+\/]{3}=|[A-Za-z0-9+\/]{2}==)[ \t]*\r?$/m) {
         push @findings, ['mime.base64.payload_missing',
             'Base64 transfer encoding declared but no plausible payload was found'];
     }
