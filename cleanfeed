@@ -2825,7 +2825,7 @@ sub mime_ct_params {
         }
     };
     while (1) {
-        if ($ct =~ m{\G\s*;\s*([^\s=;"()]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^";\s]+))\s*(?:\([^()]*\)\s*)*(?=;|\z)}gc) {
+        if ($ct =~ m{\G\s*;\s*([^\s=;"()]+)\s*=\s*(?:"((?:[^"\\]++|\\.)*+)"|([^";\s]+))\s*(?:\([^()]*\)\s*)*(?=;|\z)}gc) {
             my ($raw_name, $qval, $tval) = (lc $1, $2, $3);
             my $value = defined $qval ? $qval =~ s/\\(.)/$1/gr : $tval;
             # RFC 2231 forms (boundary*=, boundary*0=) override the plain
@@ -2841,7 +2841,7 @@ sub mime_ct_params {
                 $raw_name = $name unless $value =~ /[\x00-\x1f\x7f]/;
             }
             $params{$name} = ($raw_name ne $name or exists $params{$name}) ? undef : $value;
-        } elsif ($ct =~ m{\G\s*;((?:[^;"]|"(?:\\.|[^"\\])*")*)}gc) {
+        } elsif ($ct =~ m{\G\s*;((?:[^;"]++|"(?:[^"\\]++|\\.)*+")*+)}gc) {
             # Skip a parameter that does not parse (a comment, an empty or
             # odd value) and go on with the next one.  Its name, if any, is
             # untrusted: a lenient client may still read a value from it.
@@ -3240,10 +3240,14 @@ sub injection_info_parameter {
     $header =~ s/\r?\n[ \t]+/ /g; # unfold ordinary header continuation lines
 
     # Consume quoted strings as a unit, including escaped quotes. Only
-    # an unquoted semicolon can introduce another parameter.
+    # an unquoted semicolon can introduce another parameter.  A quoted
+    # string is matched in runs ([^"\\]++), not one character at a time: a
+    # long logging-data value took seconds per call before.  The outer * must
+    # stay greedy, not *+: this match is unanchored, and *+ turns off Perl's
+    # cache against an unterminated quote followed by many \" (quadratic).
     while ($header =~ /
-        (?:\A|;)[ \t]*\Q$name\E[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|([^;"\s]+))
-        | "(?:\\.|[^"\\])*"
+        (?:\A|;)[ \t]*\Q$name\E[ \t]*=[ \t]*(?:"((?:[^"\\]++|\\.)*)"|([^;"\s]+))
+        | "(?:[^"\\]++|\\.)*"
     /igx) {
         return safe_identity_value($2) if defined $2;
         next unless defined $1;

@@ -270,4 +270,24 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     article(undef, @$field);
     cmp_ok(Time::HiRes::time() - $t0, '<', 2, "$field->[0] with 200000 inner spaces: under 2 seconds");
 }
+# A long quoted parameter costs linear time: Injection-Info logging-data and
+# a Content-Type parameter, 900 kB each.
+{
+    local %hdr = ('Injection-Info' => 'news.example; logging-data="' . ('x' x 900000)
+        . '\"q\""; posting-host="h.example"');
+    my $t0 = Time::HiRes::time();
+    is(injection_info_parameter('posting-host'), 'h.example', 'posting-host after a long quoted value');
+    is(length injection_info_parameter('logging-data'), 512, 'a long value is cut to 512 characters as before');
+    local $hdr{'Injection-Info'} = 'news.example; logging-data="a\\"q\\"b"; posting-host="h.example"';
+    is(injection_info_parameter('logging-data'), 'a"q"b', 'escaped quotes are still unescaped');
+    is(injection_info_parameter('posting-host'), 'h.example', 'posting-host after escaped quotes');
+    cmp_ok(Time::HiRes::time() - $t0, '<', 1, '900 kB quoted Injection-Info value: under 1 second');
+    local $hdr{'Injection-Info'} = 'news.example; "' . ('\\"' x 150000);
+    $t0 = Time::HiRes::time();
+    is(injection_info_parameter('posting-host'), '', 'no value in an unterminated quote');
+    cmp_ok(Time::HiRes::time() - $t0, '<', 1, 'an unterminated quote with 150000 escaped quotes: under 1 second');
+    $t0 = Time::HiRes::time();
+    article(undef, 'Content-Type' => 'text/plain; x-note="' . ('y' x 900000) . '"; charset=us-ascii');
+    cmp_ok(Time::HiRes::time() - $t0, '<', 2, '900 kB quoted Content-Type parameter: under 2 seconds');
+}
 done_testing();
