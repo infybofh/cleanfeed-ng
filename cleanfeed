@@ -5407,11 +5407,24 @@ sub read_regex {
 
 # One regex per line.  Only lines that begin with # are comments; spaces and
 # a # later in the line are part of the expression.
+# A list file that exists but cannot be read keeps its live rules: a
+# dangling symlink (no -e, but -l) or a directory in its place (open()
+# succeeds on Linux, reading fails).  A file that is really gone loads empty.
+sub list_file_unreadable {
+    my ($file) = @_;
+    my $why = !-e $file ? (-l $file ? 'dangling symlink' : undef)
+            : -d $file ? 'a directory, not a file' : undef;
+    return 0 unless defined $why;
+    slog('E', "Cannot read $file: $why");
+    $Unreadable_List{$file} = 1;
+    return 1;
+}
+
 sub read_regex_lines {
     my ($file, $array) = @_;
 
     delete $Unreadable_List{$file};
-    return if not -e $file;
+    return if list_file_unreadable($file) or not -e $file;
     my $fh;
     if (not open($fh, '<', $file)) {
         slog('E', "Cannot open $file: $!");
@@ -5438,7 +5451,7 @@ sub read_file {
     my ($file, $array) = @_;
 
     delete $Unreadable_List{$file};
-    return if not -e $file;
+    return if list_file_unreadable($file) or not -e $file;
     if (not open(FILE, $file)) {
         slog('E', "Cannot open $file: $!");
         $Unreadable_List{$file} = 1;
