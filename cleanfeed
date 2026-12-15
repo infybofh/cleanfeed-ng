@@ -4751,6 +4751,12 @@ sub filter_mode {
             # A failed save keeps the live history: do not replace it with
             # the older dump on resume.
             $Emp_Throttle_Saved = dump_emp();
+        } elsif ($mode{NewMode} eq 'shutdown') {
+            # innd stops (ctlinnd shutdown, or a signal): save the history
+            # that the next start restores.  While throttled, the dump made
+            # at the throttle is the live state (a reload in between empties
+            # the histories until the resume), so keep it.
+            dump_emp() unless $mode{Mode} eq 'throttled' and $Emp_Throttle_Saved;
         } elsif ($mode{NewMode} eq 'running') {
             restore_emp() if $mode{Mode} eq 'throttled' and $Emp_Throttle_Saved;
         }

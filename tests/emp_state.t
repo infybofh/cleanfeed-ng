@@ -184,6 +184,29 @@ sub logged {
     is($MD5history->value('live_at_throttle'), 4,
         'resume after a failed throttle save keeps the live history');
 
+    # innd shutting down saves the history for the next start.
+    $MD5history->{history} = { live_at_shutdown => [ 3, time ] };
+    {
+        local %main::mode = (Mode => 'running', NewMode => 'shutdown', reason => 'test');
+        filter_mode();
+    }
+    like(file_content($file), qr/live_at_shutdown/, 'shutdown saves the EMP history');
+    # A shutdown while throttled keeps the dump saved at the throttle.
+    {
+        local %main::mode = (Mode => 'running', NewMode => 'throttled', reason => 'test');
+        filter_mode();
+    }
+    $MD5history->{history} = {};
+    {
+        local %main::mode = (Mode => 'throttled', NewMode => 'shutdown', reason => 'test');
+        filter_mode();
+    }
+    like(file_content($file), qr/live_at_shutdown/, 'shutdown while throttled keeps the throttle dump');
+    # The tests below compare against the earlier dump.
+    open(my $restore, '>', $file) or die "$file: $!";
+    print {$restore} $good;
+    close $restore or die "$file: $!";
+
     {
         # A failed write of the history (as on a full disk) is a failure.
         no warnings 'redefine';
