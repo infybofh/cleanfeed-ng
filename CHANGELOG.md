@@ -22,6 +22,26 @@ All notable changes to cleanfeed-ng are documented here.
 
 ### Fixed
 
+- A `local_flag_*` or `local_filter_*` hook in `cleanfeed.local` that dies
+  no longer ends `filter_art()` (innd turned Perl filtering off after it):
+  the article is checked without that hook, the error is logged at most once
+  a minute, and a dying `local_filter_reject` keeps the rejection.
+- A list file replaced by a dangling symlink or a directory keeps its live
+  rules and is read again at the next check, like an unreadable file.
+- The EMP history is also saved when innd shuts down (`ctlinnd shutdown` or a
+  signal); a shutdown while throttled keeps the dump made at the throttle.
+- The stats, trim, list-reload and metrics timers restart after the system
+  clock steps back, instead of waiting until the clock catches up.
+- Quoted `Injection-Info` and `Content-Type` parameters are matched in runs
+  of ordinary characters: a 900 kB quoted value took about 0.5 to 2 s per
+  `Injection-Info` call and 0.3 s in `Content-Type`, now about 1 to 2 ms.
+  A value made of `\"` escapes is still read one escape at a time (linear,
+  about 0.3 to 0.5 s at 900 kB).
+- The uuencode and Base64 line checks find line starts with `^` and `/m`
+  (a 282 kB text body: 17 ms and 10 ms before, under 1 ms now).
+- A single-part yEnc file whose name contains `part=` is labelled
+  "yEnc encoded", not "yEnc multipart" (#5).
+- SECURITY.md sends private reports to infybofh/cleanfeed-ng.
 - An ASCII-armored PGP signature inside a forwarded or nested signed mail,
   and an armored PGP key attachment, made a text article a binary ("MIME
   binary part (application/pgp-signature)"); since 2026.12.2-gw only the
