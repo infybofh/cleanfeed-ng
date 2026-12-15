@@ -1392,6 +1392,11 @@ sub filter_art {
     }
 
     $now = time;
+    # After the clock steps back, a timestamp from the "future" would hold its
+    # timer until the clock caught up; restart those timers from now.
+    for my $last (\$Last_Stats, \$Last_Trim, \$Last_Bad_Mtime_Check, \$Last_Metrics_CSV) {
+        $$last = $now if defined $$last and $$last > $now;
+    }
     undef $body;
     undef $score;           # String representation of article score
     %state = ();            # Initialize our state hash

@@ -308,4 +308,14 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
     $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
 }
+# After the clock steps back, the timers restart from now instead of
+# waiting until the clock catches up with their old timestamps.
+{
+    our ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV);
+    local ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV) =
+        (time + 86400) x 4;
+    article();
+    cmp_ok($_, '<=', time, 'a timestamp from the future is reset')
+        for $Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV;
+}
 done_testing();
