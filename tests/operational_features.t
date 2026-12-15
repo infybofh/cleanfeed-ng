@@ -1184,6 +1184,28 @@ is($Group_Class_Cache_Size,0,'oversized group name is classified but not cached'
     ok($Bad_Hosts{'unreadable.example.invalid'}, 'transient open failure keeps live hash list');
     ok(bad_files_changed(), 'unreadable live list still retries at the next poll');
     chmod 0644, "$dir/$_" or die $! for keys %lists;
+    # A dangling symlink or a directory in place of a list also keeps the
+    # live rules; a list that is really gone loads empty.
+    for my $case (['dangling symlink', sub { symlink("$dir/missing", $_[0]) or die $! }],
+                  ['directory', sub { mkdir $_[0] or die $! }]) {
+        my ($what, $make) = @$case;
+        for my $name (keys %lists) {
+            rename "$dir/$name", "$dir/$name.keep" or die $!;
+            $make->("$dir/$name");
+        }
+        read_hashes();
+        is($main::Bad_Subject, '^Unreadable list rule$', "$what keeps live regex list");
+        ok($Bad_Hosts{'unreadable.example.invalid'}, "$what keeps live hash list");
+        for my $name (keys %lists) {
+            -d "$dir/$name" ? rmdir "$dir/$name" : unlink "$dir/$name";
+            rename "$dir/$name.keep", "$dir/$name" or die $!;
+        }
+        read_hashes();
+    }
+    unlink "$dir/$_" for keys %lists;
+    read_hashes();
+    is($main::Bad_Subject, '', 'a removed regex list loads empty');
+    ok(!$Bad_Hosts{'unreadable.example.invalid'}, 'a removed hash list loads empty');
 }
 
 # The injecting host is read from Injection-Info/X-Trace for every TLD.
