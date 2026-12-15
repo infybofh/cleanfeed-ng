@@ -270,4 +270,14 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     article(undef, @$field);
     cmp_ok(Time::HiRes::time() - $t0, '<', 2, "$field->[0] with 200000 inner spaces: under 2 seconds");
 }
+# After the clock steps back, the timers restart from now instead of
+# waiting until the clock catches up with their old timestamps.
+{
+    our ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV);
+    local ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV) =
+        (time + 86400) x 4;
+    article();
+    cmp_ok($_, '<=', time, 'a timestamp from the future is reset')
+        for $Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV;
+}
 done_testing();
