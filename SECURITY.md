@@ -2,17 +2,16 @@
 
 ## Supported Versions
 
-This is the go-while fork of cleanfeed-ng
-([go-while/cleanfeed-ng](https://github.com/go-while/cleanfeed-ng)). Fork
-releases carry a `-gw` suffix and are tagged on the default branch
-`integration/<yyyy-mm>`; the fork's `main` mirrors upstream
-[infybofh/cleanfeed-ng](https://github.com/infybofh/cleanfeed-ng) unchanged.
+Security reports for cleanfeed-ng go to the upstream repository
+[infybofh/cleanfeed-ng](https://github.com/infybofh/cleanfeed-ng), for every
+release line.  Releases with a `-gw` suffix are built from the
+`integration/<yyyy-mm>` branches; the go-while/cleanfeed-ng fork mirrors them.
 
 | Version | Security support |
 | ------- | ---------------- |
-| The latest `-gw` release and the default branch | :white_check_mark: |
+| The latest `-gw` release and the current `integration/<yyyy-mm>` branch | :white_check_mark: |
 | Older `-gw` releases | :x: (upgrade to the latest first) |
-| Upstream releases (`2026.10.1` and older) | :x: here; check whether the latest `-gw` release is affected and report that |
+| The latest upstream release (`2026.10.1`) | :white_check_mark: |
 | Historical Cleanfeed (before cleanfeed-ng) | :x: |
 
 If you run an older release, please check whether the problem is still
@@ -26,8 +25,8 @@ requests, discussions, Usenet newsgroups or mailing lists: they are all
 **public**.
 
 Report them **privately** through
-[GitHub Security Advisories](https://github.com/go-while/cleanfeed-ng/security/advisories/new)
-for this repository. This opens a private report that only you and the
+[GitHub Security Advisories](https://github.com/infybofh/cleanfeed-ng/security/advisories/new)
+of infybofh/cleanfeed-ng. This opens a private report that only you and the
 maintainers can see until it is resolved and disclosed.
 
 Please include as much of the following as you can:
@@ -58,13 +57,13 @@ have several unrelated issues, please submit one report for each.
 
 ### Reporting from a script
 
-Private vulnerability reporting is enabled for this repository, so a report
+Private vulnerability reporting is enabled for infybofh/cleanfeed-ng, so a report
 can also be submitted through the GitHub API instead of the web form. Anyone
 with a GitHub account can submit one; repository collaborator access is not
 required. `gh` must be logged in:
 
 ```sh
-gh api -X POST repos/go-while/cleanfeed-ng/security-advisories/reports \
+gh api -X POST repos/infybofh/cleanfeed-ng/security-advisories/reports \
     -f summary='cleanfeed: one-line title' \
     -f description="$(cat report.md)"
 ```
@@ -105,8 +104,7 @@ through the
 - We will investigate, keep you informed, and work on a fix in the private
   advisory.
 - Once a fix is ready, we will agree with you on a date to release it and
-  publish the advisory, and request a CVE where appropriate. Fixes that also
-  apply to upstream are offered to infybofh/cleanfeed-ng after disclosure.
+  publish the advisory, and request a CVE where appropriate.
 - You will be credited in the advisory and the release notes, unless you
   prefer to remain anonymous.
 
