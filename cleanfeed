@@ -3147,7 +3147,9 @@ sub is_binary {
         my $attrs = substr($ybegin, length '=ybegin');
         my ($name) = $attrs =~ /\bname\s*=\s*(.+?)\s*$/i;
         set_binary_extension($name) if defined $name;
-        my $has_part = $attrs =~ /\bpart\s*=\s*\d+/i
+        # A "part=" after "name=" belongs to the file name.
+        my %fields = parse_yenc_fields($attrs);
+        my $has_part = (defined $fields{part} && $fields{part} =~ /\A\d+\z/)
             || yenc_lines_of('part');
         $state{cache_is_binary} = $has_part ? 'yEnc multipart' : 'yEnc encoded';
         return $state{cache_is_binary};
