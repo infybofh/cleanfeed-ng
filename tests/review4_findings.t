@@ -270,4 +270,42 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     article(undef, @$field);
     cmp_ok(Time::HiRes::time() - $t0, '<', 2, "$field->[0] with 200000 inner spaces: under 2 seconds");
 }
+# A hook in cleanfeed.local that dies does not end filter_art() (innd would
+# turn filtering off): the article is checked without it, and a dying
+# reject hook keeps the rejection.
+{
+    open my $fh, '>', "$config_dir/cleanfeed.local" or die $!;
+    print $fh "sub local_flag_localfeed { die qq{flag boom\\n} }\n",
+        "sub local_filter_first { die qq{first boom\\n} }\n",
+        "sub local_filter_reject { die qq{reject boom\\n} }\n";
+    close $fh or die $!;
+    get_config();
+    $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
+    $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
+    ok(!$Local_Conf_Err, 'a cleanfeed.local with dying hooks loads');
+    my $r = eval { article() };
+    is($r, '', 'an ordinary article passes although two hooks die') or diag($@);
+    $r = eval { article("=ybegin line=128 size=3 name=a.exe\r\nabc\r\n=yend size=3\r\n") };
+    like($r // "died: $@", qr/^\[CF-BINARY/, 'a binary in a text group is still rejected when the reject hook dies');
+    # A flag hook still runs in scalar context: a match whose capture is
+    # empty is true.  A reject hook whose cleanup clears $@ still counts as
+    # failed, so the rejection stays.
+    open $fh, '>', "$config_dir/cleanfeed.local" or die $!;
+    print $fh "sub local_flag_spamsource { return 'peer!myhost' =~ /(?:^|!)myhost(!|\\z)/ }\n",
+        "package CF::ClearsError; sub DESTROY { eval { 1 } }\n",
+        "package main;\n",
+        "sub local_filter_reject { my \$guard = bless {}, 'CF::ClearsError'; die qq{reject boom\\n} }\n";
+    close $fh or die $!;
+    get_config();
+    $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
+    $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
+    article();
+    ok($state{spamsource}, 'a flag hook runs in scalar context (an empty capture is still true)');
+    $r = eval { article("=ybegin line=128 size=3 name=a.exe\r\nabc\r\n=yend size=3\r\n") };
+    like($r // "died: $@", qr/^\[CF-BINARY/, 'a reject hook whose cleanup clears $@ keeps the rejection');
+    unlink "$config_dir/cleanfeed.local";
+    get_config();
+    $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
+    $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
+}
 done_testing();
