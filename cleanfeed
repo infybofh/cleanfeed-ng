@@ -1503,14 +1503,16 @@ sub filter_art {
     # sources the operator considers local.  Note: This includes, but is
     # not limited to articles received via nnrpd.
     if (defined &local_flag_localfeed) {
-        $state{localfeed} = local_flag_localfeed();
+        my ($ok, $flag) = call_local_hook('local_flag_localfeed', \&local_flag_localfeed, 1);
+        $state{localfeed} = $ok ? $flag : undef;
     };
 
     # Provide a user-defined function for tagging posts that are fed from
     # sources the operator considers spam friendly.  These could easily be
     # hardcoded but doing so might get me kneecapped.
     if (defined &local_flag_spamsource) {
-        $state{spamsource} = local_flag_spamsource();
+        my ($ok, $flag) = call_local_hook('local_flag_spamsource', \&local_flag_spamsource, 1);
+        $state{spamsource} = $ok ? $flag : undef;
     };
 
     # Produce a Newsgroups string sorted alphanumerically.  This is
@@ -1688,7 +1690,7 @@ sub filter_art {
         $lch{'content-type'}= defined $hdr{'Content-Type'} ? lc $hdr{'Content-Type'} : '';
 
         if (defined &local_filter_first) {
-            my @result = local_filter_first();
+            my (undef, @result) = call_local_hook('local_filter_first', \&local_filter_first, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -1945,7 +1947,7 @@ sub filter_art {
 
 
         if (defined &local_filter_bot) {
-            my @result = local_filter_bot();
+            my (undef, @result) = call_local_hook('local_filter_bot', \&local_filter_bot, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -2116,7 +2118,7 @@ sub filter_art {
         }
 
         if (defined &local_filter_after_emp) {
-            my @result = local_filter_after_emp();
+            my (undef, @result) = call_local_hook('local_filter_after_emp', \&local_filter_after_emp, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -2430,7 +2432,7 @@ sub filter_art {
         }; # End of Scoring filters
 
         if (defined &local_filter_last) {
-            my @result = local_filter_last();
+            my (undef, @result) = call_local_hook('local_filter_last', \&local_filter_last, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -2494,7 +2496,7 @@ sub filter_art {
         }
 
         if (defined &local_filter_cancel) {
-            my @result = local_filter_cancel();
+            my (undef, @result) = call_local_hook('local_filter_cancel', \&local_filter_cancel, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -2531,7 +2533,7 @@ sub filter_art {
         }
 
         if (defined &local_filter_control) {
-            my @result = local_filter_control();
+            my (undef, @result) = call_local_hook('local_filter_control', \&local_filter_control, 0);
             if ($result[0]) {
                 my $rej = reject(@result);
                 return $rej if defined $rej and $rej ne '';
@@ -3400,6 +3402,31 @@ sub apply_phn_filter {
     return reject($reason, 'EMP (phn)', 'emp.phn');
 }
 
+# Call a hook from cleanfeed.local.  A hook that dies must not end
+# filter_art(): innd would then turn Perl filtering off for every later
+# article.  Returns (1, the hook's results), or (0) after an error, which is
+# logged at most once a minute per hook.  A flag hook ($scalar true) runs in
+# scalar context, as it always did; the filter hooks run in list context.
+our %Local_Hook_Error_At;
+sub call_local_hook {
+    my ($name, $code, $scalar, @args) = @_;
+    my @result;
+    my $ok = eval {
+        if ($scalar) { $result[0] = $code->(@args) } else { @result = $code->(@args) }
+        1;
+    };
+    return (1, @result) if $ok;
+    my $error = defined $@ && $@ ne '' ? $@ : 'died without a message';
+    $error =~ s/[\x00-\x1f\x7f]+/ /g;
+    $error =~ s/\s+\z//;
+    if (($Local_Hook_Error_At{$name} || 0) + 60 <= time) {
+        $Local_Hook_Error_At{$name} = time;
+        slog('E', "$name() in cleanfeed.local failed, checked without it: "
+            . substr($error, 0, 300));
+    }
+    return (0);
+}
+
 sub reject {
     my ($verbose_reason, $short_reason, $explicit_rule) = @_;
 
@@ -3408,10 +3435,14 @@ sub reject {
     # interface intact.  When the hook does not return an explicit rule, retain
     # the caller's rule rather than attempting to infer it again from prose.
     if (defined &local_filter_reject) {
-        my @local_result = local_filter_reject($verbose_reason, $short_reason);
-        return if not $local_result[0];
-        ($verbose_reason, $short_reason) = @local_result[0, 1];
-        $explicit_rule = $local_result[2] if defined $local_result[2] && $local_result[2] ne '';
+        # A reject hook that dies keeps the rejection as it is.
+        my ($ok, @local_result) = call_local_hook('local_filter_reject',
+            \&local_filter_reject, 0, $verbose_reason, $short_reason);
+        if ($ok) {
+            return if not $local_result[0];
+            ($verbose_reason, $short_reason) = @local_result[0, 1];
+            $explicit_rule = $local_result[2] if defined $local_result[2] && $local_result[2] ne '';
+        }
     }
 
     $short_reason = $verbose_reason unless defined $short_reason && $short_reason ne '';
