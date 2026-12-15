@@ -4823,7 +4823,8 @@ sub filter_stats {
   
     my $string = "Pass: $status{accepted}  Reject: $status{rejected}";
     $string .= "  Refuse: $status{refused}" if $config{do_mid_filter};
-    $string .= "  MD5: $md5hashentries  PHL: $phlhashentries  PHN: $phnhashentries";
+    # Entries kept in each EMP history (tracked keys), not rejects.
+    $string .= "  EMP keys MD5: $md5hashentries  PHL: $phlhashentries  PHN: $phnhashentries";
     $string .= "  PHR: $phrhashentries  FSL: $fslhashentries";
     $string .= "  Arts/sec: $timer{rate}  Accept/sec: $timer{accept_rate}"
         if $config{timer_info} and $timer{rate};

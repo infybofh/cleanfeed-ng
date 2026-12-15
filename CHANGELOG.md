@@ -6,6 +6,10 @@ All notable changes to cleanfeed-ng are documented here.
 
 ### Changed
 
+- The "ctlinnd mode" stats line labels the EMP numbers as table sizes:
+  "EMP keys MD5: n  PHL: n  PHN: n  PHR: n  FSL: n" (before: "MD5: n ..."),
+  which read like rejects.  Scripts that match "MD5:" right after "Reject:"
+  or "Refuse:" need the new prefix.
 - Any line starting with `=ybegin` (only blank text before it) makes the
   article a yEnc binary; before, it also needed `size=` and `name=` and a
   line length, `=ypart` or `=yend`, or `detect_malformed_yenc` and a

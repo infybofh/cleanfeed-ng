@@ -338,4 +338,7 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     article(undef, 'Content-Type' => 'text/plain; x-note="' . ('y' x 900000) . '"; charset=us-ascii');
     cmp_ok(Time::HiRes::time() - $t0, '<', 2, '900 kB quoted Content-Type parameter: under 2 seconds');
 }
+# The ctlinnd mode stats line labels the EMP numbers as table sizes.
+like(filter_stats(), qr/  EMP keys MD5: \d+  PHL: \d+  PHN: \d+  PHR: \d+  FSL: \d+/,
+    'stats line: EMP numbers are labelled as keys');
 done_testing();
