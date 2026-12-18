@@ -1397,6 +1397,10 @@ sub filter_art {
     for my $last (\$Last_Stats, \$Last_Trim, \$Last_Bad_Mtime_Check, \$Last_Metrics_CSV) {
         $$last = $now if defined $$last and $$last > $now;
     }
+    # The interval rates restart with it, or the next report divides the
+    # articles of a whole interval by a second.
+    @timer{qw(time articles accepted)} = ($now, 0, 0)
+        if defined $timer{time} and $timer{time} > $now;
     undef $body;
     undef $score;           # String representation of article score
     %state = ();            # Initialize our state hash
@@ -3429,7 +3433,11 @@ sub call_local_hook {
         1;
     };
     return (1, @result) if $ok;
-    my $error = defined $@ && $@ ne '' ? $@ : 'died without a message';
+    # Copy the error to a plain string first: an exception object whose
+    # overloading has no "ne" would die again in a comparison here.
+    my $raw = $@;
+    my $error = eval { "$raw" };
+    $error = 'died without a message' if not defined $error or $error eq '';
     $error =~ s/[\x00-\x1f\x7f]+/ /g;
     $error =~ s/\s+\z//;
     if (($Local_Hook_Error_At{$name} || 0) + 60 <= time) {
