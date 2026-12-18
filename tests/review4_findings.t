@@ -294,12 +294,16 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     print $fh "sub local_flag_spamsource { return 'peer!myhost' =~ /(?:^|!)myhost(!|\\z)/ }\n",
         "package CF::ClearsError; sub DESTROY { eval { 1 } }\n",
         "package main;\n",
-        "sub local_filter_reject { my \$guard = bless {}, 'CF::ClearsError'; die qq{reject boom\\n} }\n";
+        "sub local_filter_reject { my \$guard = bless {}, 'CF::ClearsError'; die qq{reject boom\\n} }\n",
+        "package CF::StringOnly; use overload q{\"\"} => sub { 'object boom' }, fallback => 0;\n",
+        "package main;\n",
+        "sub local_filter_first { die bless {}, 'CF::StringOnly' }\n";
     close $fh or die $!;
     get_config();
     $config{$_} = '' for qw(metrics_csv_file statfile html_statfile metrics_status_file debug_batch_directory);
     $config{$_} = 0 for qw(do_phl do_fsl do_scoring_filter do_md5 do_phn timer_info);
-    article();
+    $r = eval { article() };
+    is($r, '', 'a hook dying with an object that only overloads "" does not end the filter') or diag($@);
     ok($state{spamsource}, 'a flag hook runs in scalar context (an empty capture is still true)');
     $r = eval { article("=ybegin line=128 size=3 name=a.exe\r\nabc\r\n=yend size=3\r\n") };
     like($r // "died: $@", qr/^\[CF-BINARY/, 'a reject hook whose cleanup clears $@ keeps the rejection');
@@ -312,11 +316,14 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
 # waiting until the clock catches up with their old timestamps.
 {
     our ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV);
+    our %timer;
     local ($Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV) =
         (time + 86400) x 4;
+    local @timer{qw(time articles)} = (time + 86400, 5000);
     article();
     cmp_ok($_, '<=', time, 'a timestamp from the future is reset')
-        for $Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV;
+        for $Last_Stats, $Last_Trim, $Last_Bad_Mtime_Check, $Last_Metrics_CSV, $timer{time};
+    cmp_ok($timer{articles}, '<=', 1, 'the interval-rate counters restart with it');
 }
 # A long quoted parameter costs linear time: Injection-Info logging-data and
 # a Content-Type parameter, 900 kB each.
@@ -335,8 +342,10 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     is(injection_info_parameter('posting-host'), '', 'no value in an unterminated quote');
     cmp_ok(Time::HiRes::time() - $t0, '<', 1, 'an unterminated quote with 150000 escaped quotes: under 1 second');
     $t0 = Time::HiRes::time();
-    article(undef, 'Content-Type' => 'text/plain; x-note="' . ('y' x 900000) . '"; charset=us-ascii');
-    cmp_ok(Time::HiRes::time() - $t0, '<', 2, '900 kB quoted Content-Type parameter: under 2 seconds');
+    my $ct = mime_ct_params('multipart/mixed; x-note="' . ('y' x 900000) . '\\"q"; boundary="b1"');
+    my $dt = Time::HiRes::time() - $t0;
+    is($ct->{boundary}, 'b1', 'the boundary after a 900 kB quoted Content-Type parameter is read');
+    cmp_ok($dt, '<', 0.1, '900 kB quoted Content-Type parameter: under 0.1 seconds (per character: about 0.3)');
 }
 # Alternating names reuse one compiled pattern each; names stay case-blind.
 {

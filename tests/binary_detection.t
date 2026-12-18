@@ -39,9 +39,9 @@ ok(classify(body => "=ybegin line=128 size=3 name=a.rar\nabc\n=yend size=3 crc32
    'short single-part yEnc detected');
 ok(classify(body => "intro\n=ybegin part=1 line=128 size=100 name=a.bin\n=ypart begin=1 end=3\nabc\n=yend size=3 part=1 pcrc32=0\n"),
    'multipart yEnc detected');
-is(classify(body => "=ybegin line=128 size=3 name=sample part=2.bin\nabc\n=yend size=3 crc32=00000000\n"),
+is(classify(body => "=ybegin line=128 size=3 name=sample part=2\nabc\n=yend size=3 crc32=00000000\n"),
    'yEnc encoded', 'a "part=" inside the file name is not a multipart field');
-is(classify(body => "=ybegin part=2 line=128 size=3 name=sample.bin\n=ypart begin=1 end=3\nabc\n=yend size=3 part=2\n"),
+is(classify(body => "=ybegin part=2 line=128 size=3 name=sample.bin\nabc\n=yend size=3 part=2\n"),
    'yEnc multipart', 'a part= field before name= is multipart');
 ok(classify(body => ("ordinary text\n" x 500) . "=ybegin line=128 size=3 name=late.bin\nabc\n=yend size=3\n"),
    'yEnc marker beyond old 4 kB preview detected');

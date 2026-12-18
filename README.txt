@@ -589,8 +589,11 @@ contents of loaded cleanfeed.local and list files, including comments.
 A list refresh leaves pending cleanfeed.local edits out. If a replacement
 regex list (trusted_*, bad_from, bad_subject, bad_body, bad_url*) fails
 validation, the previous rules and their digest stay in use. A list
-(regex or token: bad_paths, bad_cancel_paths, bad_adult_paths, bad_hosts*)
-that cannot be read is loaded empty and left out of the fingerprint.
+(regex or token: bad_paths, bad_cancel_paths, bad_adult_paths, bad_hosts*,
+trusted_*) that exists but cannot be read (a file without read
+permission, a dangling symlink, a directory in its place) keeps its live
+rules and is read again at the next check; to empty a list, remove the
+file or make it empty.
 Compare fingerprints only across installations using the same format.
 
 Standalone administration tool:
