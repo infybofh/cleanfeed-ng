@@ -3243,6 +3243,7 @@ sub injection_source_host {
 # Return one semicolon-delimited Injection-Info parameter.  Quoted values may
 # contain escaped characters; control characters are always discarded before
 # an identity reaches the PHN history or a log line.
+our %Injection_Info_Param_RE;
 sub injection_info_parameter {
     my ($name) = @_;
     return '' unless defined $name and $name =~ /\A[a-z0-9-]+\z/i;
@@ -3256,10 +3257,13 @@ sub injection_info_parameter {
     # long logging-data value took seconds per call before.  The outer * must
     # stay greedy, not *+: this match is unanchored, and *+ turns off Perl's
     # cache against an unterminated quote followed by many \" (quadratic).
-    while ($header =~ /
+    # One compiled pattern per name: callers alternate names, and an
+    # interpolated pattern was compiled again on every call.
+    my $re = $Injection_Info_Param_RE{lc $name} ||= qr/
         (?:\A|;)[ \t]*\Q$name\E[ \t]*=[ \t]*(?:"((?:[^"\\]++|\\.)*)"|([^;"\s]+))
         | "(?:[^"\\]++|\\.)*"
-    /igx) {
+    /ix;
+    while ($header =~ /$re/g) {
         return safe_identity_value($2) if defined $2;
         next unless defined $1;
         my $value = $1;

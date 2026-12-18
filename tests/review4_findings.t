@@ -338,6 +338,16 @@ for my $field (['NNTP-Posting-Host' => 'a' . (' ' x 200000) . 'b'],
     article(undef, 'Content-Type' => 'text/plain; x-note="' . ('y' x 900000) . '"; charset=us-ascii');
     cmp_ok(Time::HiRes::time() - $t0, '<', 2, '900 kB quoted Content-Type parameter: under 2 seconds');
 }
+# Alternating names reuse one compiled pattern each; names stay case-blind.
+{
+    local %main::Injection_Info_Param_RE;
+    local %hdr = ('Injection-Info' => 'news.example; posting-account="a1"; POSTING-HOST="h.example"');
+    is(injection_info_parameter($_->[0]), $_->[1], "alternating name $_->[0]")
+        for ['Posting-Host', 'h.example'], ['posting-account', 'a1'], ['posting-host', 'h.example'],
+            ['posting-account', 'a1'];
+    is_deeply([sort keys %main::Injection_Info_Param_RE], [qw(posting-account posting-host)],
+        'one cached pattern per parameter name');
+}
 # The ctlinnd mode stats line labels the EMP numbers as table sizes.
 like(filter_stats(), qr/  EMP keys MD5: \d+  PHL: \d+  PHN: \d+  PHR: \d+  FSL: \d+/,
     'stats line: EMP numbers are labelled as keys');
